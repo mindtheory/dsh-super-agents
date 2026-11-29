@@ -1320,3 +1320,83 @@ schedule 「Source 观测投递」（`ctx.schedule.submit`），已实现为 `sa
 - 沿用遗留不实现：面板 `removeAgent` 无 in-flight 锁；`scheduler.fire()` 在 `makeRun()` 返回 `null` 时仍
   `return true`（正常路径不可达）；`package.json` 的 `repository.url`（crazyasp）与实际 remote（mindtheory）
   不一致（红线不自动改）。
+
+## 2026-11-29 · 上游 alpha.3 发布后首日仍冻结；移植「运行控制不能只有 UI 面」（`sa_run_cancel`）
+
+### 一、上游读数逐项对比（基线 2026-11-28T13:06:33-05:00）
+
+| 信号 | 基线（11-28） | 本次实测（11-29） | 判定 |
+| --- | --- | --- | --- |
+| `dsh --version` / 官方 package.json | `0.2.1-rc.2` | `0.2.1-rc.2` | 未变（本机未升级，红线） |
+| GitHub release（`releases?per_page=3`） | 首项 `dsh-v0.2.3-alpha.3` · 11-28T12:36:49Z | 首项仍 **alpha.3** · 11-28T12:36:49Z（次项 alpha.2、三项 alpha.1 未变） | 无新 release |
+| npm dist-tags | latest=next=`0.2.2-rc.5`；alpha=`0.2.3-alpha.3` | 同上 | 未变 |
+| registry `time` | alpha.3=11-28T12:35:25.749Z；modified=12:35:25.945Z | **完全相同**（`0.2.2-rc.5`=11-18T13:17:23Z 亦不变） | 无新发布、非 promote |
+| 上游 master 增量 | `since=11-27T18:02:12Z` → 20 行（含 alpha.3 合并） | `since=2026-11-28T18:06:33Z`（上轮 checkedAt 的 UTC）**0 行**；`since=11-28T12:00:00Z` 交叉复核**仍 0 行**，首项仍 `841f76d3c5`（11-28T11:40:37Z，alpha.3 release 合并） | 发布后首日空窗 |
+| 本机包内容 | 指纹 `5eaa8e86…`（294 项 dsh-*）；305 条目；0 文件晚于 10-22 | 四项全部一致（第五次复算）；六个 tracked 包源码 mtime 逐项相等 | 未动 |
+| 原型 repo | `8c32a9dc5d72`（10-31） | 仍 `8c32a9dc5d72` | 不变 |
+
+解读：alpha.3 于 11-28T11:40Z 合入 master、12:35Z 发布 npm 后，截至本轮（11-29T18:05Z）无后续提交。
+上一轮修正过的两路口径（`since=<上轮 checkedAt>` 取增量 + releases/registry `time` 判新发布）本轮继续使用，
+并用第二个 since（11-28T12:00:00Z）交叉验证，避免"单点 since 恰好错过"的假阴性。
+本机仍是 0.2.1-rc.2，升级待人工（红线：不改 DSH 安装目录）。
+
+### 二、LobeHub：32 个新提交（双口径对平，显式 `sha=canary`）
+
+`commits?sha=canary&since=2026-11-28T17:27:31Z&per_page=100` 返回 33 行，末行为基线首项自身 ⇒ 32；
+`compare/06fb3c2fe6...canary` 复核 ahead_by=32 / behind_by=0，两口径相等。分簇相加 32：
+
+| 簇 | 数 | 提交 | 判定 |
+| --- | --- | --- | --- |
+| 测试 | 10 | trash / context-engine×3 / utils×3 / model-runtime / agent-runtime×2 | 无运行时语义 |
+| 设备/异构执行 | 7 | 设备优先、Claude Code 启源控制、设备终端、anthropic-relay 逐运行凭据、DeviceDetail 插槽、按平台默认执行目标、入口固定 | 本插件无多设备/connector 面；凭据类按红线只登记 |
+| UI/样式/计费/模型选择 | 6 | Agent-only Home、Minimal 预设、订阅分页、停用模型附原因、workspace 级连接、i18n | 宿主 UI/计费面 |
+| 运行时/上下文 | 5 | 会话模式与上下文重放、run contexts、runs API、列表读不载重载荷、技能列表上限 | 见下逐项 |
+| 通道回复卡 | 3 | 内容策略拒绝具名、网络失败独立错误卡、回复标注所答请求 | 宿主 Channel 面 |
+| MCP | 1 | 工具结果只发一次 | 不接 MCP |
+
+运行时簇逐项：
+- `2e85c24c97` run contexts（per-call context 可中途替换、按"环境状态"渲染成 synthetic tool result）
+  → **不可移植**：需要宿主在每次模型调用前注入的接口；本插件在 0.2.1-rc.2 只有会话级 lever（`sa_say` steer），
+  硬做等于用用户消息冒充环境状态，并破坏 steer/queue 语义。同族语义已由 `af30ed6` 的观测框架覆盖（数据而非指令）。
+- `1864d67e71` 列表读不载重载荷 → **无对象**：实测 `runs.json` 226 行、taskText 合计 300672 字节、
+  最大 2334 字节、>8KiB 行 0；`listRuns` 只做投影不读重字段。
+- `06fb4d2f68` 技能列表设上限 → **已等价**：`readPlaybook` 2400 字符 + `MAX_PLAYBOOK_LINES` 60。
+- `89cbf2172f` 会话模式与上下文重放 → 宿主会话层。
+- `bf8464453d` runs API（cancel/steer/status 同时挂在程序化面，403/404/409 语义分明）→ **可移植，本轮落地**（见三）。
+
+### 三、本次实现：`sa_run_cancel`（`3745e23`，+58/−1，5 文件）
+
+问题：取消逻辑早在 `/run-cancel` 就有，且 `runner.cancelRun` 已有两条单元测试；但**工具面没有入口**。
+会话里能 `sa_run` 起、`sa_say` 纠偏，却没法停——唯一的停法要求人离开对话去点面板。
+控制能力只挂在 UI 面，等于把"谁有权操作"写成了"谁有浏览器"。
+
+修法（不新增写者、不新增结算路径）：
+- 新工具 `sa_run_cancel`（runId 必填）直接调 `runner.cancelRun`：queued 从队列剔除并立即结算 `cancelled`；
+  running 置 cancel 信号 + 中止会话 + 通知 Session Remote，状态仍由 `execute()` 的轮询收口（单一写者不变）。
+- **拒绝就是拒绝**：找不到 → `run 不存在: <id>`；已终结 → `无法取消：run already <status>`，
+  与面板路由的 404/409 对齐，不返回 `ok:true`（否则调用方会以为自己停掉了一个早已结束的 run）。
+- 文档同步：`README` 工具表、`skills/super-agents/SKILL.md` 工具表各补一行；
+  `docs/003` 采纳表新增「运行控制不能只有 UI 面」行（含为什么不能只做在面板里）。
+
+测试（`/tmp` 副本，仓库内不建 `node_modules`）：unit **52/52**（未改纯函数，用例数沿用）；
+smoke **`SMOKE OK: 9 tools, 8 routes, scheduler fired & failed gracefully`**，新增 3 条断言——
+queued 行取消后落 `cancelled` 且 `error` 为 `cancelled before the session started`；
+已终结行 `assert.rejects(/无法取消/)`；未知 runId `assert.rejects(/run 不存在/)`。
+
+### 四、Web 检索
+
+命中一篇中文第三方对 alpha.3 的拆解（juejin `7710655550249779227`，标题即"9 项新功能、一长串破坏性迁移"），
+内容与已记录的 alpha.3 清单同域，**无官方 super agent 新能力**；官方/媒体仍是 alpha.2 之前那批。
+第三方仍为此前登记的非官方实现（TianzeLuo、oxmumu3、aowind、NattoCB、snow-quant-agent、kulebbb、
+tkaiz0406/dsh-delegation-hub），只登记不移植。本轮可移植项来自 LobeHub 提交，不是检索。
+
+### 五、待人工 / 遗留
+
+- **是否升级到 0.2.2-rc.5 / 0.2.3-alpha.3**：仍待人工（红线：不改 DSH 安装目录）。
+  迁移清单（`apply_patch`、React 19、插件包隔离、Native/PTC 工具执行器、环境句柄、Cordis 4.2.0-alpha.2）
+  已在 `state.json → dsh.upstream.upgradeWatchlist`；Node 仍要求 ≥24.22.3（本机 v24.21.0）。
+- 沿用遗留不实现：面板 `removeAgent` 无 in-flight 锁；`scheduler.fire()` 在 `makeRun()` 返回 `null` 时仍
+  `return true`（正常路径不可达）；`package.json` 的 `repository.url`（crazyasp）与实际 remote（mindtheory）
+  不一致（红线不自动改）。
+- `git push`：首次因网络过慢（<1000 B/s）失败，放宽阈值后第二次遇 `GnuTLS recv error (-110)` TLS 中断；
+  本地提交保留（`3745e23` + 本 chore 提交），报告中如实注明重试状态。

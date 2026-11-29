@@ -14,6 +14,7 @@ description: DSH 超级智能体（dsh-super-agents 插件）：创建持久化 
 | `sa_agent` | 角色卡 CRUD：name / systemRole（人设）/ model（provider/model）/ cwd / learn（自学习开关） |
 | `sa_run` | 派活：后台新建会话执行任务，立即返回 runId |
 | `sa_runs` | 运行列表（queued/running/done/done_no_artifact/failed/timeout/interrupted/cancelled） |
+| `sa_run_cancel` | 取消运行：queued 立即结算为 cancelled；running 发取消信号后由执行循环收口 |
 | `sa_run_result` | 取某次运行的交付物全文 |
 | `sa_say` | 对已有 run 的会话追加指令：运行中 `steer` 中途纠偏，结束后 `queue` 追问（`mode` 可强制） |
 | `sa_schedule` | 自主领活：cron / everySeconds / at 三种模式登记任务；`list` 回传每行读时状态（health/group/nextFireAt/reason）与分组 summary |

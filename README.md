@@ -86,6 +86,7 @@ nothing.
 | `sa_agent` | Persona card CRUD: `create` / `list` / `show` / `update` / `delete` |
 | `sa_run` | Dispatch a task to an agent (async; returns `runId`) |
 | `sa_runs` | List runs (`queued/running/done/done_no_artifact/failed/timeout/interrupted/cancelled`) |
+| `sa_run_cancel` | Cancel a run: queued is dropped and settled now; running gets a cancel signal and settles as `cancelled` |
 | `sa_run_result` | Fetch a run's full artifact |
 | `sa_say` | Follow-up message into a run's session (`steer` while it runs, `queue` after it ends) |
 | `sa_schedule` | Self-dispatch: `set` (cron / everySeconds / at, optional `tz`) / `list` (per-row `state` + group `summary`) / `submit` (hand an observation to an existing schedule) / `delete` |

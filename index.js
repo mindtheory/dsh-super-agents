@@ -1398,6 +1398,42 @@ function registerTools(ctx, config, ledger, runner, scheduler, state, health, pa
     },
   }));
 
+  // Cancel is a run-lifecycle control, not a message: the panel already had it
+  // (`/run-cancel`) but the tool surface did not, so an operator talking to the
+  // host could start and steer a run yet had to leave the conversation to stop
+  // one. Upstream parked the same control on its programmatic runs API rather
+  // than only in the UI (LobeHub #23253: cancel alongside status/steer, with
+  // not-found vs already-settled distinct), so this wires the SAME
+  // `runner.cancelRun` — no second writer, no new settlement path.
+  ctx.tools.register(defineTool({
+    name: "sa_run_cancel",
+    description: "取消一次运行：queued 直接从队列剔除并结算为 cancelled；running 发取消信号（中止会话）后仍由执行循环收口为 cancelled。找不到或已终结的 run 直接报错，不假装成功。",
+    parameters: {
+      runId: { type: "string", required: true, description: "运行 id（sa_runs 可查）" },
+    },
+    output: TEXT_OUTPUT,
+    async execute(args) {
+      const runId = String(args.runId || "").trim();
+      if (!runId) throw new Error("runId 必填");
+      const out = runner.cancelRun(runId);
+      // Refusal stays a refusal: the panel route answers 404/409 for these two
+      // cases, and a tool that returned ok:true would let a caller believe it
+      // stopped something that already finished.
+      if (!out.ok) {
+        throw new Error(out.error === "run not found" ? `run 不存在: ${runId}` : `无法取消：${out.error}`);
+      }
+      state.emit();
+      return json({
+        ok: true,
+        runId,
+        status: out.status,
+        note: out.status === "cancelling"
+          ? "取消信号已发出，执行循环收口后状态变 cancelled（用 sa_runs 复查）"
+          : "已从队列剔除并结算为 cancelled",
+      });
+    },
+  }));
+
   ctx.tools.register(defineTool({
     name: "sa_run_result",
     description: "读取某次运行的交付物（result 文件全文）与运行元信息；running 时返回当前进度日志尾部。",

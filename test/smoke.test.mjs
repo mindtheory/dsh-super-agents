@@ -29,7 +29,7 @@ const ctx = {
 apply(ctx, { dataDir: dir, defaultModel: "local-qwen/test", tickSeconds: 10 });
 
 // tools registered
-assert.deepEqual(registered.tools.sort(), ["sa_agent", "sa_health", "sa_learn", "sa_run", "sa_run_result", "sa_runs", "sa_say", "sa_schedule"].sort());
+assert.deepEqual(registered.tools.sort(), ["sa_agent", "sa_health", "sa_learn", "sa_run", "sa_run_cancel", "sa_run_result", "sa_runs", "sa_say", "sa_schedule"].sort());
 // routes registered (state, run, run-cancel, agent-save, agent-delete, run-detail, health, pause)
 assert.equal(registered.routes.length, 8);
 assert.ok(registered.routes.map((r) => r.path).includes("/api/dsh-super-agents/state"));
@@ -89,6 +89,24 @@ assert.ok(submitted.taskText.startsWith("standing instruction"), "saved instruct
 assert.ok(submitted.taskText.includes("source_input_json"), "observation is framed as data");
 const untouched = JSON.parse(fs.readFileSync(schedFile, "utf8")).find((s) => s.id === "s-2");
 assert.equal(untouched.lastFiredAt || "", "", "submission consumed no occurrence");
+
+// run control from the tool surface, not only the panel: `sa_run_cancel` wraps
+// the same runner.cancelRun the /run-cancel route uses (LobeHub #23253 parks
+// cancel on the programmatic runs API, with not-found vs already-settled split).
+const cancelTool = registered.toolDefs.find((t) => t.name === "sa_run_cancel");
+const liveRows = JSON.parse(fs.readFileSync(path.join(dir, "runs.json"), "utf8"));
+const settledId = liveRows[0].id;
+liveRows.push({ ...liveRows[0], id: "r-queued-manual", status: "queued", taskText: "waiting", endedAt: "", error: "", errorCode: "" });
+fs.writeFileSync(path.join(dir, "runs.json"), JSON.stringify(liveRows));
+const cancelled = JSON.parse(await cancelTool.execute({ runId: "r-queued-manual" }));
+assert.equal(cancelled.ok, true);
+assert.equal(cancelled.status, "cancelled", "queued run settles immediately");
+const cancelledRow = JSON.parse(fs.readFileSync(path.join(dir, "runs.json"), "utf8")).find((r) => r.id === "r-queued-manual");
+assert.equal(cancelledRow.status, "cancelled");
+assert.match(cancelledRow.error, /cancelled before the session started/);
+// refusal semantics: an already-settled run and an unknown run must not answer ok:true
+await assert.rejects(cancelTool.execute({ runId: settledId }), /无法取消/);
+await assert.rejects(cancelTool.execute({ runId: "r-does-not-exist" }), /run 不存在/);
 
 console.log("SMOKE OK:", registered.tools.length, "tools,", registered.routes.length, "routes, scheduler fired & failed gracefully");
 process.exit(0);

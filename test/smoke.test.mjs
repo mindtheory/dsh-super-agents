@@ -90,6 +90,27 @@ assert.ok(submitted.taskText.includes("source_input_json"), "observation is fram
 const untouched = JSON.parse(fs.readFileSync(schedFile, "utf8")).find((s) => s.id === "s-2");
 assert.equal(untouched.lastFiredAt || "", "", "submission consumed no occurrence");
 
+// per-row pause/resume from the tool surface: `enabled:false` was already
+// honored by the tick, by `scheduleState` and by `observationRefusal`, but only
+// hand-editing schedules.json could produce it. Upstream pauses a scheduled task
+// from the task surface; here it is an explicit per-row switch (LobeHub #24154).
+const paused = JSON.parse(await scheduleTool.execute({ action: "pause", scheduleId: "s-2" }));
+assert.equal(paused.ok, true);
+assert.equal(paused.changed, true);
+assert.equal(paused.schedule.enabled, false);
+const pausedRow = JSON.parse(fs.readFileSync(schedFile, "utf8")).find((s) => s.id === "s-2");
+assert.equal(pausedRow.enabled, false, "pause persists on the row");
+assert.ok(pausedRow.prompt, "pause keeps the saved instruction");
+// a paused row takes no observation instead of queueing one
+await assert.rejects(scheduleTool.execute({ action: "submit", scheduleId: "s-2", text: "x" }), /不接受观测/);
+const againPaused = JSON.parse(await scheduleTool.execute({ action: "pause", scheduleId: "s-2" }));
+assert.equal(againPaused.changed, false, "pause is idempotent and says so");
+const resumed = JSON.parse(await scheduleTool.execute({ action: "resume", scheduleId: "s-2" }));
+assert.equal(resumed.schedule.enabled, true);
+assert.equal(resumed.changed, true);
+assert.equal(JSON.parse(fs.readFileSync(schedFile, "utf8")).find((s) => s.id === "s-2").enabled, true);
+await assert.rejects(scheduleTool.execute({ action: "pause", scheduleId: "s-nope" }), /schedule 不存在/);
+
 // run control from the tool surface, not only the panel: `sa_run_cancel` wraps
 // the same runner.cancelRun the /run-cancel route uses (LobeHub #23253 parks
 // cancel on the programmatic runs API, with not-found vs already-settled split).

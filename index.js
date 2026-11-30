@@ -1498,9 +1498,9 @@ function registerTools(ctx, config, ledger, runner, scheduler, state, health, pa
   ctx.tools.register(defineTool({
     name: "sa_schedule",
     description:
-      "超级智能体自主领活的调度器：set 登记（cron 表达式 / everySeconds 固定间隔 / at 一次性时刻 + 任务文本），list 查看，submit 把外部观测并入已有调度立即投递（不消耗发生时点），delete 删除。到点自动新建 run 执行任务；cron 按分钟去重不会重复触发。",
+      "超级智能体自主领活的调度器：set 登记（cron 表达式 / everySeconds 固定间隔 / at 一次性时刻 + 任务文本），list 查看，submit 把外部观测并入已有调度立即投递（不消耗发生时点），pause/resume 停用或恢复单条调度的后续触发（保留 id/指令/历史），delete 删除。到点自动新建 run 执行任务；cron 按分钟去重不会重复触发。",
     parameters: {
-      action: { type: "string", required: true, enum: ["set", "list", "submit", "delete"], description: "操作" },
+      action: { type: "string", required: true, enum: ["set", "list", "submit", "pause", "resume", "delete"], description: "操作" },
       agentId: { type: "string", description: "set 必填：目标 agent" },
       prompt: { type: "string", description: "set 必填：到点执行的任务文本" },
       cron: { type: "string", description: "set：5 字段 cron（分 时 日 月 周），如 '0 9 * * 1-5' 工作日九点" },
@@ -1509,7 +1509,7 @@ function registerTools(ctx, config, ledger, runner, scheduler, state, health, pa
       at: { type: "string", description: "set：一次性时刻 ISO 字符串（如 2026-11-11T09:00:00+08:00）" },
       title: { type: "string", description: "set：调度名（可选）" },
       text: { type: "string", description: "submit 必填：外部观测文本（按数据处理，不是新指令）" },
-      scheduleId: { type: "string", description: "submit / delete 必填" },
+      scheduleId: { type: "string", description: "submit / pause / resume / delete 必填" },
     },
     output: TEXT_OUTPUT,
     async execute(args) {
@@ -1588,6 +1588,38 @@ function registerTools(ctx, config, ledger, runner, scheduler, state, health, pa
           runId: run.id,
           acceptedAt: acceptedAt.toISOString(),
           note: "观测已与保存的任务指令一并投递；未消耗定时发生时点",
+        });
+      }
+      if (args.action === "pause" || args.action === "resume") {
+        const target = rows.find((s) => s.id === args.scheduleId);
+        if (!target) throw new Error(`schedule 不存在: ${args.scheduleId}`);
+        // `enabled:false` was already a real state: the tick skips it,
+        // `scheduleState` reports it as "disabled"/inactive and
+        // `observationRefusal` refuses to hand it an observation. But no surface
+        // could ever produce it — the only way to silence a noisy cron was
+        // `delete`, which throws away the row id, the saved instruction and the
+        // link to its past runs. Upstream pauses a scheduled task from the task
+        // surface; here the switch is explicit and per row (`sa_health` keeps the
+        // global pause). Runs already dispatched are untouched: pausing stops
+        // future occurrences, it does not cancel work in flight.
+        const want = args.action === "resume";
+        const changed = (target.enabled !== false) !== want;
+        target.enabled = want;
+        if (changed) {
+          ledger.saveSchedules(rows);
+          state.emit();
+        }
+        return json({
+          ok: true,
+          schedule: target,
+          changed,
+          note: changed
+            ? want
+              ? "已恢复：下一 tick 起照常计算触发"
+              : "已暂停：不再触发，也不接受观测；已派出的 run 不受影响"
+            : want
+              ? "调度本就在启用状态，未改动"
+              : "调度已处于停用状态，未改动",
         });
       }
       const row = rows.find((s) => s.id === args.scheduleId);

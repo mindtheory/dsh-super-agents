@@ -89,7 +89,7 @@ nothing.
 | `sa_run_cancel` | Cancel a run: queued is dropped and settled now; running gets a cancel signal and settles as `cancelled` |
 | `sa_run_result` | Fetch a run's full artifact |
 | `sa_say` | Follow-up message into a run's session (`steer` while it runs, `queue` after it ends) |
-| `sa_schedule` | Self-dispatch: `set` (cron / everySeconds / at, optional `tz`) / `list` (per-row `state` + group `summary`) / `submit` (hand an observation to an existing schedule) / `delete` |
+| `sa_schedule` | Self-dispatch: `set` (cron / everySeconds / at, optional `tz`) / `list` (per-row `state` + group `summary`) / `submit` (hand an observation to an existing schedule) / `pause` / `resume` (stop or restart one row's future occurrences, keeping its id, instruction and history) / `delete` |
 | `sa_learn` | Append lessons manually, or distill from a finished run |
 | `sa_health` | Health board (`scheduler` / `runner` / `sessionController` / `pause` / `scheduleDispatch`) + global schedule pause/resume |
 
@@ -133,7 +133,7 @@ schedule that will never fire again cannot pass for a healthy one:
 | `unknown` | no next fire can be computed (unparsable cron, or none within 366 days) | `attention` |
 | `running` | a run this schedule dispatched is still `queued`/`running` | `running` |
 | `scheduled` | healthy, waiting for `nextFireAt` | `scheduled` |
-| `done` / `disabled` | a one-shot that already fired / a switched-off row — will not fire on its own | `inactive` |
+| `done` / `disabled` | a one-shot that already fired / a row paused with `sa_schedule pause` — will not fire on its own | `inactive` |
 
 `nextFireAt` is `null` whenever the row will not fire on its own (that is the rule, not an
 error), and the state is computed at read time — never persisted — so it cannot go stale.
@@ -146,6 +146,13 @@ that keeps the saved instruction and appends the observation as JSON-encoded dat
 skip tomorrow's fire. A missing, switched-off, ended or busy row (one with a live run) is
 refused without queueing the observation; the row itself stores no observation state, only
 the dispatched run carries it.
+
+`sa_schedule pause` / `resume` stop and restart the future occurrences of **one** row without
+deleting it: the cron spec, the saved instruction and the row id survive, and the new state
+shows up in the next `list` (`health: disabled`, group `inactive`, `nextFireAt: null`).
+Pausing also refuses observations (a paused row takes no new input), and it does **not**
+cancel runs already in flight. `sa_health` keeps the global pause; this is the per-row one
+that used to be reachable only by hand-editing `schedules.json`.
 
 ## How a run works
 

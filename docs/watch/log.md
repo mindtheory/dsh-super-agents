@@ -1400,3 +1400,111 @@ tkaiz0406/dsh-delegation-hub），只登记不移植。本轮可移植项来自 
   不一致（红线不自动改）。
 - `git push`：首次因网络过慢（<1000 B/s）失败，放宽阈值后第二次遇 `GnuTLS recv error (-110)` TLS 中断；
   本地提交保留（`3745e23` + 本 chore 提交），报告中如实注明重试状态。
+
+## 2026-11-30 · 上游 alpha.3 后第二日仍冻结；移植「单条调度暂停」（`sa_schedule pause/resume`，`3790df5`）
+
+### 一、上游读数（六路，逐项与 11-29 基线对比）
+
+| 口径 | 本轮读数 | 与基线对比 | 判定 |
+| --- | --- | --- | --- |
+| `releases?per_page=3` 首项 | `dsh-v0.2.3-alpha.3`（published 2026-11-28T12:36:49Z；次项 alpha.2、三项 alpha.1） | 完全相同 | 无新发布 |
+| npm `dist-tags` | `latest=next=0.2.2-rc.5`、`alpha=0.2.3-alpha.3` | 完全相同 | 无 promote |
+| registry `time` 逐项 | alpha.3=2026-11-28T12:35:25.749Z；`time.modified`=2026-11-28T12:35:25.945Z；alpha.2/alpha.1/rc.5 均不变 | 完全相同 | 确为新发布在 11-28，不是本轮 promote |
+| 上游 master 增量 | `commits?sha=master&since=2026-11-29T18:05:23Z`（上轮 checkedAt 的 UTC 形式）→ **0 行**；再以 `since=2026-11-29T12:00:00Z` 交叉复核 → **0 行**；首项仍 `841f76d3c5`（11-28T11:40:37Z，alpha.3 release 合并） | 同 | alpha.3 发布后第二个完整自然日无后续提交 |
+| 本机安装 | `dsh --version` = 0.2.1-rc.2（package.json 同值）；包指纹 `5eaa8e86…`（294 项 dsh-* / baseDir 条目 305）；`-type f -newermt 2026-10-22` 命中 **0** | 同 | 未动 |
+| 原型 repo | `8c32a9dc5d72`（2026-10-31T12:05:39Z） | 同 | 未变 |
+| Web 检索 | 仍是 11-02 前后官方/媒体批次 + newreleases alpha.1/alpha.3 页面 | 无新增 | 无官方 super agent 新能力 |
+| LobeHub canary | `d630399e2a`（11-30T17:16:58Z），自基线 `89cbf2172f` 起 **56** 个提交 | 上轮 32 | 有更新，逐簇见二 |
+
+口径留痕：本轮按教训先固定读数——增量用 `since=上轮 checkedAt(2026-11-29T13:05:23-05:00 → 2026-11-29T18:05:23Z)`，
+再用更早的 `2026-11-29T12:00:00Z` 交叉复核，两路均 0 行，排除单点 since 假阴性；「有无新发布」只看
+releases 首项 + `dist-tags` + registry `time`（含 `modified`），不用 `commits?per_page=5` 首项判断。
+
+### 二、LobeHub 56 提交逐簇（双口径 56 = 56，分簇相加对平 56）
+
+**双口径对平**：`commits?sha=canary&since=2026-11-29T17:53:22Z&per_page=100` 返回 **57** 行，末行是基线首项自身
+⇒ 新增 57−1=**56**；`compare/89cbf2172f...canary` 独立复核 `ahead_by=56 / behind_by=0 / total_commits=56`。显式带
+`sha=canary`，不按 `default_branch` 解读。
+
+| 簇 | 数 | 内容（sha 摘要） | 判定 |
+| --- | --- | --- | --- |
+| ① 呈现/文案/客户端性能 | 13 | `ad09ee082f` sandbox 标签、`d7934763cf` billboard 覆盖层、`1e8b3e5a1c` 缓存绘制、`cb083698dc` Clear selection、`0c829ef5cc` 断网只提示一次、`af9e947760` 技能授权行、`8ffcc54b33` 任务详情缓存、`1a9fc17168` @ 提及、`a449c239fe` 设置侧栏、`735a255926` 隐藏窗口停轮询、`d3cbc1b64c` Home 预设、`9ba79b9c05` 生成中收操作栏、`d630399e2a` Button variant | 宿主 UI |
+| ② MCP/异构执行 | 7 | `fe4c3a9a98` MCP 视觉图、`d02524a53f` 设备 MCP elicitation、`f9d808ccda` Gateway 全部署、`c4de47914b` 网关延迟、`469a0ad571` claude-code 后台任务、`c44b5a2405` 干预长轮询、`e71a058a76` harness 分目录 | 无 MCP/多设备/异构托管面 |
+| ③ 运行时 | 7 | `a548d4addd` 附件超限快速失败、`971fa27ba0` 拒绝审批落 interrupted、`9c93a6eec8` 子智能体默认步数预算、`aeca852918` 错过暂停补问题卡、`387b105468` callSubAgent 超时、`a0f33a9ec3` 上下文重放 store 重试一次并标记降级、`0c564807f5` 上下文历史保留 | 逐项判定见下 |
+| ④ API/SDK/CLI | 5 | `a48ac7109c` 流式、`b12b09228d` 记录起跑 API key、`20f813d7f0` clientGeo、`e4b1743a27` SDK 重生成、`ce3ac6228b` lh exec 中继 | 宿主对外接口 |
+| ⑤ Channel | 4 | `3d429864aa` 群成员加自己 Agent、`61c02bb761` @ 提及转交、`c3bec2599b` 旧默认 Channel 命名、`678c8b35d8` 完成即通知 | 无 Channel 对象 |
+| ⑥ 计费/模型库 | 4 | `fa9e5c7f90` Gemini 定价、`42d0db153a` 预算/付费熔断解释、`83403cac46` 移动购买 flag、`8c0da009ee` 花费归到根 Agent | 无计费面 |
+| ⑦ 任务/调度/Agent 创建 | 3 | `3cdcc16704` 任务日历视图 + 窗口内剩余触发次数、`7d56b8a100` stop 在设备 run 消失后算成功且会话内停任务即暂停该任务、`c7cc2842d0` 创建表单选执行位置 | **本轮唯一落地**（见三） |
+| ⑧ 配置/部署 | 3 | `8c64ab6308` ENABLED_DEEPSEEK、`5578dac01a` pg_search 迁移、`45387f4ffd` flag 进运行时快照 | 部署面 |
+| ⑨ 沙箱/设备 | 3 | `da7cd70c6b` 盘符退役、`a78192888c` 沙箱文件面板、`aa6da73db6` 设备搜索 | 无沙箱/设备面 |
+| ⑩ 提示工程 | 2 | `b10e65852a` 引导模型激活按需工具、`4b4a87c1d9` 空白 parentIdentifier 让模型省略 | 无同一缺陷 |
+| ⑪ 账号池/配额 | 2 | `6afd36af3a`、`9284b91877` | 无账号池 |
+| ⑫ 分享 | 1 | `1097bba013` 分享拒绝原因在回复里解释 | 无分享面 |
+| ⑬ 安全 | 1 | `c82d3b27f4` 约束出站请求与回调凭据 | 红线：只登记不自动做 |
+| ⑭ DB 索引 | 1 | `99474223bd` 干预按 resolution id 建索引 | 无对应表 |
+
+13+7+7+5+4+4+3+3+3+2+2+1+1+1 = **56**，与双口径一致。
+
+簇③/⑦ 逐项判定（考虑过但不采纳，写明理由，避免下轮重复评估）：
+
+- `9c93a6eec8` 子智能体默认步数上限：0.2.1-rc.2 无"每步"钩子，本插件只有墙钟超时（`ERR_RUN_TIMEOUT`）+ 有界瞬时失败重试
+  （`retryMaxAttempts`/`retryBaseDelayMs`，同 Run 行重放）；加一个自造步数计数等于假装知道宿主步数，不抢跑。
+- `7d56b8a100` "stop 成功"与"停任务即暂停"：**停 run 顺带暂停调度**是隐式副作用——一次误取消会悄悄关掉整条 cron，
+  不采纳；我们采纳的是它引出的**显式**单行暂停（见三）。`stop` 幂等一条与我们 `sa_run_cancel` 的拒绝语义正相反，
+  保留现有契约（找不到/已终结如实报错，不让调用方以为停掉了一个早已结束的 run）。
+- `3cdcc16704` 任务日历视图 + 窗口内剩余触发次数：`sa_schedule list` 已有 `state{health,group,nextFireAt,liveRuns,reason}` +
+  分组 summary；"未来 N 次触发"是呈现层增量，无新语义。
+- `a0f33a9ec3` 重试一次再降级并标记：已是 `isTransientError` + `retryDelay` 有界重试，`run.error` 写
+  `transient failure; retry n/m in Xms`，降级与标记等价。
+- `971fa27ba0` 被拒审批落 interrupted：本插件无审批面。
+- `a548d4addd` 附件超限快速失败：无附件面；同类防护已在观测投递（`OBSERVATION_MAX_BYTES` = 64 KiB）。
+- `387b105468` callSubAgent 超时：本插件 run 已有超时收口。
+- `0c564807f5` 上下文历史保留：宿主会话层。
+- `b10e65852a` 按需工具激活：`systemPrompt` 同时列静态工具与按需注入的 `webServer`/`skills`，无"工具存在但模型不知道该用"的同一缺陷。
+- `c7cc2842d0` 创建表单选执行位置：`sa_agent` 已有 `cwd`。
+
+### 三、本次实现：`sa_schedule` 的 `pause` / `resume`（`3790df5`，+67/−6，5 文件）
+
+问题不是"没有暂停功能"，而是**状态存在但没有入口**：`enabled:false` 早已被三处尊重——
+`tick` 跳过（`if (!s.enabled) continue`）、`scheduleState` 报 `disabled` / group `inactive` / `nextFireAt:null`、
+`observationRefusal` 拒绝投递（"调度已停用，不接受观测"）。但工具动作只有 `set/list/submit/delete`，
+面板 8 条路由也没有 schedule 开关。于是"这条每周任务太吵"的唯一动作是 `delete`：丢掉行 id、保存的指令、
+与历史 run 的 `scheduleId` 归因，再重建又是一条新调度。
+
+修法（不新增工具、不新增路由、不新增写者）：
+
+- `action` 枚举加 `pause` / `resume`，只翻该行的 `enabled` 并 `saveSchedules`（同一 ledger 写者）。
+- 幂等且说实话：本来就停用/启用时返回 `changed:false` + 中文 `note`，不假装改了什么。
+- 语义边界写清：暂停**只停后续触发**，不取消在飞 run；暂停期间也拒绝观测（否则"已暂停"还能被塞观测，
+  等于暂停没停住输入）。`sa_health` 保留全局暂停，二者互补。
+- `list` 立刻可验证：暂停后该行读时状态变 `disabled` / `inactive` / `nextFireAt:null`（读时计算，不落盘）。
+- 文档同步三处：`README` 工具表 + 调度章节、`skills/super-agents/SKILL.md` 工具表、`docs/003` 采纳表
+  （写清"为什么不照抄停 run 顺带暂停"）。
+
+测试（`/tmp` 副本：`cp -r` 仓库 → `ln -sfn <dsh install>/node_modules`，仓库目录内不建 `node_modules`，
+跑完 `ls` 确认无残留）：unit **52/52** 全绿（未改纯函数，用例数沿用）；smoke
+**`SMOKE OK: 9 tools, 8 routes, scheduler fired & failed gracefully`**——工具数/路由数不变（动作加在已有工具上），
+新增 6 条断言：pause 后行 `enabled=false` 且持久化、保留 `prompt`、暂停行 `submit` 被拒（`/不接受观测/`）、
+重复 pause 返回 `changed=false`、resume 后 `enabled=true`、未知 `scheduleId` 被拒（`/schedule 不存在/`）。
+
+### 四、Web 检索
+
+命中仍是已登记批次：官方/媒体为 11-02 前后（[央广](http://news.cnr.cn/native/gd/kx/20261102/t20261102_527860134.shtml)、
+[新浪财经](https://finance.sina.com.cn/roll/2026-11-01/doc-inixeyiz3146996.shtml)、
+[知乎](https://zhuanlan.zhihu.com/p/2100019747622602327)、[qiniu 双层架构解读](https://news.qiniu.com/archives/1793499698327)），
+newreleases.io 的 [alpha.1](https://newreleases.io/project/github/deepseek-ai/deepseek-harness/release/dsh-v0.2.3-alpha.1) /
+[alpha.3](https://newreleases.io/project/github/deepseek-ai/deepseek-harness/release/dsh-v0.2.3-alpha.3) 页面与已记录清单同域。
+未出现官方 super agent 新能力、新原型提交或新插件机制。第三方仍是已登记的非官方实现（TianzeLuo、oxmumu3、aowind、
+NattoCB、snow-quant-agent、kulebbb、tkaiz0406/dsh-delegation-hub），只登记不移植。本轮可移植项来自 LobeHub 提交，不是检索。
+
+### 五、待人工 / 遗留
+
+- **是否升级到 0.2.2-rc.5 / 0.2.3-alpha.3**：仍待人工（红线：不改 DSH 安装目录）。迁移清单
+  （`apply_patch`、React 19、插件包隔离、Native/PTC 工具执行器、环境句柄、Cordis 4.2.0-alpha.2）在
+  `state.json → dsh.upstream.upgradeWatchlist` 未变；Node 仍要求 ≥24.22.3（本机 v24.21.0）。
+- 新遗留（本轮引入的边界，供下轮判断）：**暂停目前只有工具面**，面板没有对应按钮/路由（8 条路由不变）。
+  这与 `sa_learn`/`sa_run_result` 现状一致，但若人工要在面板上静音一条调度而没有对话入口，就需要一条
+  `/schedule-toggle` 路由（会让路由数 8→9，须同步 smoke 断言）。本轮不做，避免在单一提交里同时动路由和工具面。
+- 沿用遗留不实现：面板 `removeAgent` 无 in-flight 锁；`scheduler.fire()` 在 `makeRun()` 返回 `null` 时仍 `return true`
+  （正常路径不可达）；`package.json` 的 `repository.url`（crazyasp）与实际 remote（mindtheory）不一致（红线不自动改）。
+- 提交：`3790df5`（实现）+ 本 chore（基线 state/log）。`git push` 在基线提交后执行，失败时本地提交保留并在交付物注明。

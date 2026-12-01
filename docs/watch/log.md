@@ -1508,3 +1508,96 @@ NattoCB、snow-quant-agent、kulebbb、tkaiz0406/dsh-delegation-hub），只登�
 - 沿用遗留不实现：面板 `removeAgent` 无 in-flight 锁；`scheduler.fire()` 在 `makeRun()` 返回 `null` 时仍 `return true`
   （正常路径不可达）；`package.json` 的 `repository.url`（crazyasp）与实际 remote（mindtheory）不一致（红线不自动改）。
 - 提交：`3790df5`（实现）+ 本 chore（基线 state/log）。`git push` 在基线提交后执行，失败时本地提交保留并在交付物注明。
+## 2026-12-01 · 上游 alpha.3 后第三日仍冻结；移植「结算写不下去也不许谎报成功」（`patchRun`/`cancelRun`/启动清扫，`988d7df`）
+
+### 一、上游读数（六路，逐项与 11-30 基线对比）
+
+| 口径 | 本轮读数 | 与基线对比 | 判定 |
+| --- | --- | --- | --- |
+| `releases?per_page=3` 首项 | `dsh-v0.2.3-alpha.3`（published 2026-11-28T12:36:49Z；次项 alpha.2、三项 alpha.1） | 完全相同 | 无新发布 |
+| npm `dist-tags` | `latest=next=0.2.2-rc.5`、`alpha=0.2.3-alpha.3` | 完全相同 | 无 promote |
+| registry `time` 逐项 | alpha.3=2026-11-28T12:35:25.749Z；`time.modified`=2026-11-28T12:35:25.945Z；alpha.2/alpha.1/rc.5 均不变 | 完全相同 | 非本轮 promote |
+| 上游 master 增量 | `commits?sha=master&since=2026-11-30T18:02:16Z`（上轮 checkedAt 的 UTC 形式）→ **0 行**；再以 `since=2026-11-30T12:00:00Z` 交叉复核 → **0 行** | 同 | alpha.3 发布后第三日无后续提交 |
+| 本机安装 | `dsh --version` = 0.2.1-rc.2（package.json 同值）；包指纹 `5eaa8e86…`（294 项 dsh-* / baseDir 条目 305）；`-type f -newermt 2026-10-22` 命中 **0**；9 个关注包源码 mtime 逐项相等 | 同 | 未动 |
+| 原型 repo | `8c32a9dc5d72`（2026-10-31T12:05:39Z） | 同 | 未变 |
+| Web 检索 | 仍为 11-02 前后官方/媒体批次（[央广](http://news.cnr.cn/native/gd/kx/20261102/t20261102_527860134.shtml)、[新浪财经](https://finance.sina.com.cn/wm/2026-10-31/doc-inixcwwm7197135.shtml)、[阿里云开发者](https://developer.aliyun.com/article/1778659)、[dataconomy](https://es.dataconomy.com/2026/11/02/deepseek-lanza-el-agente-de-programacion-de-codigo-abierto-dsh-superagent/)）+ 已登记第三方（[tkaiz0406/dsh-delegation-hub](https://github.com/tkaiz0406/dsh-delegation-hub/blob/main/docs/research/superagent-compatibility.md)、iterate-plugin、[dsharness.org/changelog](https://dsharness.org/changelog)） | 无新增 | 无官方 super agent 新能力 |
+| LobeHub canary | `c1c0a51b59`（12-01T17:49:44Z），自基线 `d630399e2a`（11-30T17:16:58Z）起 **39** 个提交 | 上轮 56 | 有更新，逐簇见二 |
+
+口径留痕：增量仍用双 since（上轮 checkedAt `2026-11-30T13:02:16-05:00` → `2026-11-30T18:02:16Z`，再用更早的
+`2026-11-30T12:00:00Z` 交叉复核），两路均 0 行；「有无新发布」只看 releases 首项 + `dist-tags` + registry `time`
+（含 `modified`），不用 `commits?per_page=5` 首项判断。
+
+### 二、LobeHub 39 提交逐簇（双口径 39 = 39，分簇相加对平 39）
+
+**双口径对平**：`commits?sha=canary&since=2026-11-30T17:16:58Z&per_page=100` 返回 **40** 行，末行是基线首项自身
+⇒ 新增 40−1=**39**；`compare/d630399e2a...canary` 独立复核 `ahead_by=39 / behind_by=0 / total_commits=39`。显式带
+`sha=canary`，不按 default_branch 解读。
+
+| 簇 | 数 | 提交（截断） | 判定 |
+| --- | --- | --- | --- |
+| 呈现/样式/UI | 11 | ff885f21b5 侧栏头像对齐、077faa45a4/9eaafbe17d Button/model 面板样式、cf4fee8c25 设备转圈、a68f6530e3 设置宽度、ce64d002d4 侧栏高亮、dba149d6ba provider rail、f3289689a1 话题隐藏运行时长、f6dcb18e16 长对话变更前提醒、8d6b5ceb61 独立定时任务入口、8430b8482d 任务日历折叠 | 宿主 UI，无对象 |
+| 异构 agent runtime | 7 | c701f9af04/abd089c4ab 工具派发、60ee0a7851 配额轮询、a593e91e14 setup-token、27fdb2f060 核心指令、be5214f171/535e36e3ba 统一 harness | 宿主进程/CLI 托管面，本插件不派进程 |
+| realtime/gateway | 3 | ef39f82dfd、8627659849、a87558e93c | 本插件已是事件优先+轮询兜底（a83407a），同构性不足 |
+| 账号池/配额/计费 | 3 | 8cf6c26a08、3bf5c3dfa3、4a40bab3a5 | 无账号池/计费面 |
+| 依赖/工具链/测试卫生 | 4 | 06a1b77c25、b51cbeb010、3a11d9454a、c1c0a51b59 | 无对应依赖；c1c0a51b59「删掉只钉文案的测试」本插件无同类用例 |
+| MCP | 2 | f7091bee43、a40c8ca4aa | 无 MCP 面 |
+| Channel | 2 | 395d6e1654、d756f762a4 | 无 Channel 面；附件签名属安全面只登记 |
+| 设备/沙箱 | 2 | 738fd44c33、e740d5e684 | 无设备/沙箱面；e740d5e684「拒绝要说原因」本插件各拒绝路径已带 reason |
+| API/SDK | 2 | 995a36f63c、411214f0b9 | `sa_run` 早已有 model 覆盖；无 tool-result 图片面 |
+| 凭据/安全 | 1 | 7fec5ce2bb 云电脑凭据授权 | 红线：只登记建议，不自动做 |
+| context engine | 1 | fe5c0789e4 删除文件读缓存改为"扣留"而非丢历史 | 宿主上下文引擎，本插件不持有 |
+| **CLI/进程（可移植）** | **1** | **6a90a77982**「stop 要能确认 daemon 忘了的 run；registry 写失败不抛」 | **✅ 本轮落地**，见三 |
+
+合计 11+7+3+3+4+2+2+2+2+1+1+1 = **39**。
+
+### 三、本次实现：结算写不下去也不许谎报成功（`988d7df`，+146/−18，6 文件）
+
+`6a90a77982` 有两半：①重启后的 tracker 不再记得自己派过的 run，于是每次 stop 都"没找到"、run 永远活着；
+②同一提交规定 registry 的写失败一律不抛、先留在内存里，别让磁盘满杀掉 daemon。本插件没有进程表（run 跑在宿主
+会话里，不存在"进程组残留"），但**恰好只有一个自持有的 registry：`runs.json`**，两半都能落到它上面：
+
+- **`patchRun` 不再让写失败逃出去**：旧实现 `ledger.saveRuns(runs)` 一旦抛错（磁盘满/dataDir 只读），(a) 在
+  `execute()` 里中止一个**已经决定好**的终态——行留在 `running`，而进程内已没有第二次收口机会；(b) 在 `pump()`
+  的 `.catch()` 里失败处理又调一次 `patchRun`，同一异常被第二次抛出，即**未捕获拒绝**：最需要把失败记下来的时刻，
+  磁盘满反而能把宿主插件带走。现在写失败只记 run 日志 + `console.warn`，并返回 `{ok:false,error}` 让调用方
+  自己决定还能不能声称成功。返回值从 `row|null` 改为 `{ok,row|error}`（此前无任何调用方消费返回值，契约安全）。
+- **`cancelRun` 先写盘、后出队**：旧实现先把行从队列 `splice` 掉再写盘，写失败就成了"内存里没了、台账里还在排队"
+  的假取消。现在只有写成功才出队，失败则把行按原位置放回队列并回 `ok:false`（工具面转成
+  `无法取消：run index write failed: …`，不返回 `ok:true`）——对齐上游"确认不了就别报成功"。
+- **`settleCancelled` 如实记录**：写不下去时记 `cancel not persisted: …` 并返回 `false`，不再打一条干净的
+  "cancelled"。
+- **启动清扫补 `errorCode`**：`running` 行扫成 `interrupted` 时此前只有散文 `error`，而同状态的另一成因带
+  `ERR_RUN_SESSION_LOST`；现在补 `ERR_RUN_HOST_RESTART`（`sa_runs` 直接可见），监控不必解析文案即可区分
+  "重启中断"与"会话中途消失"。清扫的写失败也不再阻断插件加载（行保持 `running`，下次启动再扫）。
+
+不改的部分（避免顺手扩大）：路由仍把写失败映射成 409（不是 200，语义诚实）；不为"确认"再引入一条独立写者或
+重试队列；不引入内存态台账（这是文件台账的架构，不属于单轮 ≤300 行能安全改的范围）。
+
+测试（`/tmp` 副本：`cp -r` 仓库 → `rm -rf .git` → `ln -sfn <dsh install>/node_modules` → 在 `/tmp` 内跑；
+仓库目录内不建 `node_modules`，跑完 `ls` 确认无残留）：unit **54/54** 全绿（52 → +2：①注入 `saveRuns` 抛 ENOSPC
+的台账，断言队列仍能排空、`patchRun` 返回 `{ok:false}` 而不是抛出、盘上台账仍是 `queued`（没写下去就不声称）；
+②只读台账下 `cancelRun` 回 `ok:false` 且行仍是 `queued`）；smoke **`SMOKE OK: 9 tools, 8 routes, scheduler fired & failed gracefully`**
+——工具数/路由数不变，新增 4 条断言：启动清扫把预置的 `running` 行扫成 `interrupted` + `ERR_RUN_HOST_RESTART`、
+写 `endedAt`、保留 `taskText`/`sessionId`；相应把"调度只派了 1 个 run"的断言改为排除该预置行。
+
+### 四、Web 检索
+
+命中仍是已登记批次，未出现官方 super agent 新能力、新原型提交或新插件机制；`dsharness.org/changelog` 与
+iterate-plugin README 属已登记第三方信息源。本轮可移植项来自 LobeHub 提交，不是检索。
+
+### 五、待人工 / 遗留（含"下轮直接跳过"理由）
+
+- **下轮直接跳过**（缺面的否决项，理由固定）：宿主 UI/样式簇（无面板改版需求）、异构 CLI/进程托管簇（本插件不派
+  进程，run 跑在 `sessionController` 里）、realtime 推送簇（已是事件优先+轮询兜底，改推送属宿主 gateway）、MCP 簇
+  （无 MCP 客户端）、Channel 簇（无 Channel 对象、无附件面）、账号池/计费簇（无计费面）、设备/沙箱簇（无设备面）、
+  OpenAPI/SDK 簇（对外契约不归本插件）、context-engine 簇（上下文归宿主）。
+- **红线只登记不实现**：`7fec5ce2bb` 云电脑凭据授权、`395d6e1654` 附件 URL 签名（涉凭据/网络暴露）。
+- **是否升级到 0.2.2-rc.5 / 0.2.3-alpha.3**：仍待人工（红线：不改 DSH 安装目录）。迁移清单在
+  `state.json → dsh.upstream.upgradeWatchlist` 未变；Node 仍要求 ≥24.22.3（本机 v24.21.0）。
+- 新遗留（本轮引入的边界，供下轮判断）：`patchRun` 返回值改形状后，若日后有调用方需要"写失败要重试"，应加显式
+  重试而不是回退成抛出；启动清扫的写失败目前只 `console.warn`，若人工希望它在 `/health` 上可见，需要给 runner
+  增加一个独立健康条目（会动 `docs/005` 的健康条目表）。
+- 沿用遗留不实现（不变）：面板 `removeAgent` 无 in-flight 锁；`scheduler.fire()` 在 `makeRun()` 返回 `null` 时仍
+  `return true`（正常路径不可达）；`package.json` 的 `repository.url`（crazyasp）与实际 remote（mindtheory）不一致；
+  `sa_schedule pause/resume` 目前只有工具面（无 `/schedule-toggle` 路由）。
+- 提交：`988d7df`（实现）+ 本 chore（基线 state/log），随后 `git push`；失败则保留本地提交并在交付物注明。

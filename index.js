@@ -709,14 +709,30 @@ function makeRunner(ctx, config, ledger, state, health) {
     } catch { /* log must never break a run */ }
   }
 
+  // The run index is the only record of what happened to a run, and the runner
+  // is its single writer. A failed write (full disk, read-only dataDir) used to
+  // escape from here: it aborted a settlement decided in memory, and in the
+  // pump's failure handler the same error was re-thrown from `.catch()`, i.e. as
+  // an unhandled rejection. LobeHub #23065 hit the same class of bug ("the task
+  // registry never throws on a failed write ... a full disk no longer kills the
+  // daemon and the run's exit handler still owns it"). Here the write failure
+  // stays local and loud: the caller is told it did not persist, so it can also
+  // decline to answer "done" for something it could not record.
   function patchRun(runId, patch) {
     const runs = ledger.runs();
     const row = runs.find((r) => r.id === runId);
-    if (!row) return null;
+    if (!row) return { ok: false, error: "run not found" };
     Object.assign(row, patch);
-    ledger.saveRuns(runs);
+    try {
+      ledger.saveRuns(runs);
+    } catch (err) {
+      const message = String((err && err.message) || err).slice(0, 200);
+      log(runId, `run index write failed: ${message}`);
+      console.warn(`[dsh-super-agents] run index write failed (${runId}): ${message}`);
+      return { ok: false, error: message };
+    }
     state.emit();
-    return row;
+    return { ok: true, row };
   }
 
   function getSessionController() {
@@ -817,13 +833,20 @@ function makeRunner(ctx, config, ledger, state, health) {
   function settleCancelled(runId) {
     const row = ledger.runs().find((r) => r.id === runId);
     // queued cancels are already settled by cancelRun; do not rewrite endedAt.
-    if (row && row.status === "cancelled") return;
-    patchRun(runId, {
+    if (row && row.status === "cancelled") return true;
+    const written = patchRun(runId, {
       status: "cancelled",
       endedAt: new Date().toISOString(),
       error: "cancelled by operator",
     });
+    if (!written.ok) {
+      // the cancellation is real for this process (the abort already happened);
+      // it just could not be recorded — say so instead of logging a clean cancel.
+      log(runId, `cancel not persisted: ${written.error}`);
+      return false;
+    }
     log(runId, "cancelled");
+    return true;
   }
 
   // Cancel a run the operator no longer wants. A queued row is dropped from the
@@ -847,13 +870,21 @@ function makeRunner(ctx, config, ledger, state, health) {
       log(runId, "cancel requested (running)");
       return { ok: true, runId, status: "cancelling" };
     }
+    // a queued row only leaves the queue once its cancellation is on disk:
+    // dropping it first and then failing the write would lose the run in memory
+    // while the ledger still says it is waiting (LobeHub #23065: a stop that
+    // cannot confirm its own effect must not report one).
     const idx = queue.findIndex((r) => r.id === runId);
-    if (idx >= 0) queue.splice(idx, 1);
-    patchRun(runId, {
+    const dropped = idx >= 0 ? queue.splice(idx, 1)[0] : null;
+    const written = patchRun(runId, {
       status: "cancelled",
       endedAt: new Date().toISOString(),
       error: "cancelled before the session started",
     });
+    if (!written.ok) {
+      if (dropped) queue.splice(Math.max(0, idx), 0, dropped);
+      return { ok: false, error: `run index write failed: ${written.error}` };
+    }
     log(runId, "cancelled (queued)");
     return { ok: true, runId, status: "cancelled" };
   }
@@ -1979,11 +2010,23 @@ export function apply(ctx, config) {
       if (r.status === "running") {
         r.status = "interrupted";
         r.endedAt = new Date().toISOString();
-        r.error = "host restarted while the run was in flight";
+        r.error = "host restarted while the run was in flight; outcome unverified";
+        // `interrupted` has two causes (this sweep, and a session that left the
+        // host list mid-flight -> ERR_RUN_SESSION_LOST). Without its own code
+        // the restart cause is only distinguishable by parsing the prose.
+        r.errorCode = "ERR_RUN_HOST_RESTART";
         touched = true;
       }
     }
-    if (touched) ledger.saveRuns(stale);
+    // a read-only or full dataDir must not stop the plugin from loading: the
+    // rows stay `running` on disk and the next boot sweeps them again.
+    if (touched) {
+      try {
+        ledger.saveRuns(stale);
+      } catch (err) {
+        console.warn("[dsh-super-agents] startup sweep could not persist:", String((err && err.message) || err).slice(0, 200));
+      }
+    }
   }
   const listeners = new Set();
   const state = {

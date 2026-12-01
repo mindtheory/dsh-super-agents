@@ -77,7 +77,14 @@ The startup sweep replays `queued` rows, except when their agent was deleted or 
 off while the host was down: those are settled as `failed` with
 `ERR_RUN_AGENT_MISSING` / `ERR_RUN_AGENT_DISABLED` instead of sitting in `queued`
 forever. The row keeps its `taskText`, so dispatching again after re-enabling loses
-nothing.
+nothing. A `running` row left by the old process is settled as `interrupted` with
+`ERR_RUN_HOST_RESTART`, so a monitor can tell a restart from the mid-flight
+`ERR_RUN_SESSION_LOST` case without parsing the message.
+
+A failed run-index write (full disk, read-only `dataDir`) is logged and reported back to
+the caller — it is never thrown out of the runner. `sa_run_cancel` therefore answers
+`ok:false` for a queued cancel that could not be persisted, and leaves the row in the
+queue, instead of claiming a stop it cannot confirm (LobeHub #23065).
 
 ## Tools
 
@@ -181,7 +188,7 @@ $DSH_HOME/dsh-super-agents/
 └── playbooks/<agentId>.md
 ```
 
-Boot sweep: `running` rows → `interrupted` (their sessions died with the old process; replaying could repeat external side effects), `queued` rows are re-enqueued (never started, replay-safe). A run whose session disappears from the host session list mid-flight is also settled `interrupted` (`ERR_RUN_SESSION_LOST`): its outcome was never observed, so it is not inferred as `done` from an artifact that may be a partial write. `GET /api/dsh-super-agents/health` exposes the health board for external monitors.
+Boot sweep: `running` rows → `interrupted` + `ERR_RUN_HOST_RESTART` (their sessions died with the old process; replaying could repeat external side effects), `queued` rows are re-enqueued (never started, replay-safe). A run whose session disappears from the host session list mid-flight is also settled `interrupted` (`ERR_RUN_SESSION_LOST`): its outcome was never observed, so it is not inferred as `done` from an artifact that may be a partial write. `GET /api/dsh-super-agents/health` exposes the health board for external monitors.
 
 ## Development
 

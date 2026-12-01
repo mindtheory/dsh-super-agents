@@ -400,6 +400,55 @@ test("startup sweep: a queued run with a live agent still replays", async () => 
   assert.equal(row.status, "done_no_artifact");
 });
 
+test("runner: a failed run-index write is reported, never thrown out of the queue", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-test-"));
+  const sc = {
+    create: async () => ({ sessionId: "s-1" }),
+    prompt: async () => { throw new Error("400 bad request"); },
+    list: async () => ({ items: [{ sessionId: "s-1", running: false }] }),
+    cancel: () => {},
+  };
+  const cfg = { maxConcurrent: 1, runTimeoutMs: 5000, pollIntervalMs: 10, retryMaxAttempts: 1, retryBaseDelayMs: 10 };
+  const state = { emit() {}, subscribe() { return () => {}; } };
+  const agent = { id: "a-1", name: "T", systemRole: "r", model: "", cwd: dir, learn: false, enabled: true };
+  const good = makeLedger(dir);
+  good.saveAgents([agent]);
+  const maker = makeRunner(fakeCtx(sc), cfg, good, state, makeHealth());
+  const run = maker.makeRun(agent, { taskText: "x" }); // persisted as queued
+  // from here on the disk refuses the run index (ENOSPC); reads still work
+  let failedWrites = 0;
+  const bad = { ...good, saveRuns: () => { failedWrites += 1; throw new Error("ENOSPC: no space left on device"); } };
+  const runner = makeRunner(fakeCtx(sc), cfg, bad, state, makeHealth());
+  fs.mkdirSync(path.join(dir, "logs"), { recursive: true }); // apply() creates it in production
+  runner.enqueue(run);
+  const deadline = Date.now() + 3000;
+  while (Date.now() < deadline && runner.activeCount() > 0) await new Promise((r) => setTimeout(r, 10));
+  // the old patchRun re-threw here: the settlement decided in memory was lost and
+  // the failure handler's own patchRun() threw inside .catch() (unhandled
+  // rejection). The queue must drain either way.
+  assert.ok(failedWrites > 0, "settlement tried to write");
+  assert.equal(runner.activeCount(), 0, "queue drained instead of rejecting out of the failure handler");
+  assert.equal(runner.queueSize(), 0);
+  const calledBack = runner.patchRun(run.id, { status: "failed" }); // the caller is told, not thrown at
+  assert.equal(calledBack.ok, false);
+  assert.match(calledBack.error, /ENOSPC/);
+  const logText = fs.readFileSync(path.join(dir, "logs", `${run.id}.log`), "utf8");
+  assert.match(logText, /run index write failed: ENOSPC/);
+  assert.equal(good.runs().find((r) => r.id === run.id).status, "queued", "nothing is claimed that did not reach the disk");
+});
+
+test("cancel: an unwritable index keeps a queued run queued instead of claiming a stop", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-test-"));
+  const { ledger, agent, runner } = makeTestRunner(dir, {});
+  const run = runner.makeRun(agent, { taskText: "x" }); // queued, never dispatched
+  const bad = { ...makeLedger(dir), saveRuns: () => { throw new Error("EROFS: read-only file system"); } };
+  const unwritable = makeRunner(fakeCtx({}), { maxConcurrent: 1, runTimeoutMs: 5000, pollIntervalMs: 10 }, bad, { emit() {}, subscribe() { return () => {}; } }, makeHealth());
+  const out = unwritable.cancelRun(run.id);
+  assert.equal(out.ok, false);
+  assert.match(out.error, /run index write failed: EROFS/);
+  assert.equal(ledger.runs().find((r) => r.id === run.id).status, "queued");
+});
+
 test("runner: cancel a queued run settles it without dispatching", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-test-"));
   let promptCalls = 0;

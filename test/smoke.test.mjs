@@ -26,7 +26,26 @@ const ctx = {
   get: (name) => (name === "webServer" ? fakeWebServer : undefined),
 };
 
+// a run the previous process left `running`: the boot sweep must settle it as
+// `interrupted` with a machine-readable cause. `interrupted` has two causes
+// (restart vs a session that left the host list), so the code is what lets a
+// monitor tell them apart without parsing the message.
+fs.writeFileSync(path.join(dir, "runs.json"), JSON.stringify([{
+  id: "r-stale-running", agentId: "a-1", agentName: "T", taskText: "was in flight",
+  kind: "task", status: "running", createdAt: new Date(Date.now() - 3600000).toISOString(),
+  startedAt: new Date(Date.now() - 3600000).toISOString(), endedAt: "", sessionId: "s-old",
+  attempts: 1, error: "", errorCode: "", scheduleId: "",
+}]));
+
 apply(ctx, { dataDir: dir, defaultModel: "local-qwen/test", tickSeconds: 10 });
+
+// boot sweep: the stale row is settled, and its task text + session id survive
+const swept = JSON.parse(fs.readFileSync(path.join(dir, "runs.json"), "utf8")).find((r) => r.id === "r-stale-running");
+assert.equal(swept.status, "interrupted");
+assert.equal(swept.errorCode, "ERR_RUN_HOST_RESTART");
+assert.ok(swept.endedAt, "the sweep dates the settlement");
+assert.equal(swept.taskText, "was in flight");
+assert.equal(swept.sessionId, "s-old");
 
 // tools registered
 assert.deepEqual(registered.tools.sort(), ["sa_agent", "sa_health", "sa_learn", "sa_run", "sa_run_cancel", "sa_run_result", "sa_runs", "sa_say", "sa_schedule"].sort());
@@ -62,9 +81,11 @@ fs.writeFileSync(schedFile, JSON.stringify([{
 await new Promise((r) => setTimeout(r, 12000)); // wait for boot tick (3s) + margin
 
 const runs = JSON.parse(fs.readFileSync(path.join(dir, "runs.json"), "utf8"));
-assert.equal(runs.length, 1, "schedule fired one run");
-assert.equal(runs[0].status, "failed"); // sessionController absent in fake ctx -> graceful failure
-assert.ok(runs[0].error.includes("sessionController"));
+const fired = runs.filter((r) => r.id !== "r-stale-running");
+assert.equal(fired.length, 1, "schedule fired one run");
+assert.equal(fired[0].status, "failed"); // sessionController absent in fake ctx -> graceful failure
+assert.ok(fired[0].error.includes("sessionController"));
+const firedRunId = fired[0].id;
 const sched = JSON.parse(fs.readFileSync(schedFile, "utf8"));
 assert.ok(sched[0].firedAt, "one-shot marked fired (no refire)");
 
@@ -116,8 +137,9 @@ await assert.rejects(scheduleTool.execute({ action: "pause", scheduleId: "s-nope
 // cancel on the programmatic runs API, with not-found vs already-settled split).
 const cancelTool = registered.toolDefs.find((t) => t.name === "sa_run_cancel");
 const liveRows = JSON.parse(fs.readFileSync(path.join(dir, "runs.json"), "utf8"));
-const settledId = liveRows[0].id;
-liveRows.push({ ...liveRows[0], id: "r-queued-manual", status: "queued", taskText: "waiting", endedAt: "", error: "", errorCode: "" });
+const settled = liveRows.find((r) => r.id === firedRunId);
+const settledId = settled.id;
+liveRows.push({ ...settled, id: "r-queued-manual", status: "queued", taskText: "waiting", endedAt: "", error: "", errorCode: "" });
 fs.writeFileSync(path.join(dir, "runs.json"), JSON.stringify(liveRows));
 const cancelled = JSON.parse(await cancelTool.execute({ runId: "r-queued-manual" }));
 assert.equal(cancelled.ok, true);

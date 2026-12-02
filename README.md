@@ -114,6 +114,13 @@ of what the agent did, still reachable through `sa_runs`), so `endedRuns` is wha
 
 A matching **skill** (`super-agents`) is registered so the host model knows when and how to use these tools.
 
+Besides the tool definitions themselves, a compact roster section is injected into the system
+prompt on every turn. That list is rendered from a single `TOOL_SURFACE` constant, and the smoke
+test asserts it names **every** registered tool (and nothing unregistered): `sa_run_cancel` once
+shipped registered, documented here and tested while the roster still stopped at `sa_run`, so a
+model could start a run but was never told it could stop one (LobeHub #24233). Adding a tool
+without adding it to the surface now fails the suite.
+
 ## Typical flow
 
 ```text

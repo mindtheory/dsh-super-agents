@@ -378,6 +378,33 @@ function readPlaybook(file, maxChars = 2400) {
 }
 
 // ---------------------------------------------------------------------------
+// tool surface (what the per-turn system prompt says the model can call)
+// ---------------------------------------------------------------------------
+
+// The roster hint is the only tool list the model reads on *every* turn, so it
+// goes stale silently: sa_run_cancel was registered, documented in README/SKILL
+// and covered by tests while this enumeration still stopped at sa_run — a
+// caller could start a run but never learned it could stop one from the
+// conversation (LobeHub #24233: a prompt that contradicts its runtime). Keep
+// one source here and assert in the smoke test that it covers every tool the
+// plugin actually registers.
+const TOOL_SURFACE = Object.freeze([
+  ["sa_agent", "角色卡"],
+  ["sa_run", "派活"],
+  ["sa_runs", "运行列表"],
+  ["sa_run_result", "取交付物"],
+  ["sa_run_cancel", "取消运行"],
+  ["sa_say", "续聊/运行中纠偏"],
+  ["sa_schedule", "定时自主"],
+  ["sa_learn", "经验沉淀"],
+  ["sa_health", "健康与暂停"],
+]);
+
+function renderToolSurface(surface = TOOL_SURFACE) {
+  return `可用工具：${surface.map(([n, p]) => `${n}（${p}）`).join("、")}。`;
+}
+
+// ---------------------------------------------------------------------------
 // task prompt assembly (persona + playbook + task + artifact contract)
 // ---------------------------------------------------------------------------
 
@@ -1990,7 +2017,7 @@ function registerSkill(ctx) {
 export { name, inject, Config };
 
 /** Pure helpers exported for Node-side unit tests (no runtime consumer). */
-export const __internals = { parseCron, cronMatches, minuteKey, nextCronOccurrence, zonedParts, isValidTz, key, RUN_STATUSES, RUN_HISTORY_LIMIT, LIVE_RUN_STATUSES, listRuns, trimRuns, agentDeleteImpact, nextFireAt, scheduleState, scheduleOverview, SCHEDULE_GROUPS, OBSERVATION_MAX_BYTES, observationRefusal, composeObservationTaskText, makeLedger, makeHealth, appendPlaybook, readPlaybook, buildTaskPrompt, buildReflectionPrompt, resolveDataDir, isTransientError, retryDelay, makeRunner, makeIdleWatcher, makeScheduler, sayMode, sayRequest, isSteerUnavailable, deliverSay };
+export const __internals = { parseCron, cronMatches, minuteKey, nextCronOccurrence, zonedParts, isValidTz, key, RUN_STATUSES, RUN_HISTORY_LIMIT, LIVE_RUN_STATUSES, listRuns, trimRuns, agentDeleteImpact, nextFireAt, scheduleState, scheduleOverview, SCHEDULE_GROUPS, OBSERVATION_MAX_BYTES, observationRefusal, composeObservationTaskText, makeLedger, makeHealth, appendPlaybook, readPlaybook, buildTaskPrompt, buildReflectionPrompt, TOOL_SURFACE, renderToolSurface, resolveDataDir, isTransientError, retryDelay, makeRunner, makeIdleWatcher, makeScheduler, sayMode, sayRequest, isSteerUnavailable, deliverSay };
 
 export function apply(ctx, config) {
   const resolved = config || {};
@@ -2054,7 +2081,7 @@ export function apply(ctx, config) {
       const lines = agents.slice(0, 12).map((a) => `- ${a.id} 「${a.name}」${a.model ? ` model=${a.model}` : ""}`).join("\n");
       return [
         "本机装有 dsh-super-agents 插件：持久化超级智能体可后台领活与自学习。",
-        "可用工具：sa_agent（角色卡）、sa_run（派活）、sa_runs/sa_run_result（回收）、sa_say（续聊/运行中纠偏）、sa_schedule（定时自主）、sa_learn（经验沉淀）、sa_health（健康与暂停）。",
+        renderToolSurface(),
         "当前在册 agent：",
         lines,
       ].join("\n");

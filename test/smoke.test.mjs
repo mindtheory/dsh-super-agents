@@ -11,12 +11,12 @@ import { apply } from "../index.js";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-smoke-"));
 
-const registered = { tools: [], toolDefs: [], routes: [], sections: [], skills: [], effects: [] };
+const registered = { tools: [], toolDefs: [], routes: [], sections: [], sectionObjs: [], skills: [], effects: [] };
 const fakeWebServer = { register: (r) => { registered.routes.push(r); return () => {}; } };
 
 const ctx = {
   tools: { register: (t) => { registered.toolDefs.push(t); registered.tools.push(t.name); } },
-  systemPrompt: { section: (s) => registered.sections.push(s.name) },
+  systemPrompt: { section: (s) => { registered.sections.push(s.name); registered.sectionObjs.push(s); } },
   skills: { registerProvider: (f) => registered.skills.push(typeof f === "function" ? f() : f) },
   effect: (fn, label) => registered.effects.push(label),
   inject: (deps, cb) => {
@@ -56,6 +56,25 @@ assert.ok(registered.routes.map((r) => r.path).includes("/api/dsh-super-agents/h
 assert.ok(registered.routes.map((r) => r.path).includes("/api/dsh-super-agents/run-cancel"));
 // system prompt section + skill
 assert.ok(registered.sections.includes("super-agents"));
+// The roster hint is the only tool list the model reads on every turn, so it
+// must be driven by the same set the plugin registers. It used to stop at
+// sa_run: sa_run_cancel existed, was documented, and was tested — but the model
+// was never told it could stop a run (LobeHub #24233).
+const hintSection = registered.sectionObjs.find((s) => s.name === "super-agents");
+assert.ok(hintSection && typeof hintSection.text === "function", "system prompt section is registered");
+// the hint is dropped while the roster is empty, so create one through the real
+// tool surface (also exercises sa_agent create end-to-end in the host fake)
+const hintAgent = registered.toolDefs.find((t) => t.name === "sa_agent");
+await hintAgent.execute({ action: "create", name: "hint-check" });
+const hint = hintSection.text();
+assert.ok(hint.includes("hint-check"), "an enabled agent makes the hint list the roster");
+for (const tool of registered.tools) {
+  assert.ok(new RegExp(`\\b${tool}\\b`).test(hint), `system-prompt hint must name registered tool ${tool}`);
+}
+// and it must not advertise a tool that is not registered
+for (const named of hint.match(/\bsa_[a-z_]+\b/g) || []) {
+  assert.ok(registered.tools.includes(named), `system-prompt hint names ${named}, which is not registered`);
+}
 assert.equal(registered.skills.length, 1);
 const provider = registered.skills[0];
 const listed = await provider.list();

@@ -13,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { __internals } from "../index.js";
 
-const { parseCron, cronMatches, minuteKey, nextCronOccurrence, zonedParts, isValidTz, key, RUN_STATUSES, RUN_HISTORY_LIMIT, LIVE_RUN_STATUSES, listRuns, trimRuns, agentDeleteImpact, nextFireAt, scheduleState, scheduleOverview, SCHEDULE_GROUPS, OBSERVATION_MAX_BYTES, observationRefusal, composeObservationTaskText, makeLedger, makeHealth, appendPlaybook, readPlaybook, buildTaskPrompt, isTransientError, retryDelay, makeRunner, makeIdleWatcher, makeScheduler, sayMode, sayRequest, isSteerUnavailable, deliverSay } = __internals;
+const { parseCron, cronMatches, minuteKey, nextCronOccurrence, zonedParts, isValidTz, key, RUN_STATUSES, RUN_HISTORY_LIMIT, LIVE_RUN_STATUSES, listRuns, trimRuns, agentDeleteImpact, nextFireAt, scheduleState, scheduleOverview, SCHEDULE_GROUPS, OBSERVATION_MAX_BYTES, observationRefusal, composeObservationTaskText, makeLedger, makeHealth, appendPlaybook, readPlaybook, buildTaskPrompt, TOOL_SURFACE, renderToolSurface, isTransientError, retryDelay, makeRunner, makeIdleWatcher, makeScheduler, sayMode, sayRequest, isSteerUnavailable, deliverSay } = __internals;
 
 test("key: deterministic id (equal inputs -> equal id)", () => {
   assert.equal(key("run", "s-1", "2026-11-10T02:00"), key("run", "s-1", "2026-11-10T02:00"));
@@ -962,4 +962,17 @@ test("delete impact: the counts match what a delete leaves behind", () => {
   assert.deepEqual(ledger.agents().map((a) => a.id), ["a-2"]);
   assert.deepEqual(ledger.runs().map((r) => r.id), ["r1", "r2"]); // history untouched
   assert.equal(impact.queuedRuns + impact.runningRuns + impact.endedRuns, ledger.runs().length);
+});
+
+test("tool surface: the per-turn hint renders every entry once, with no stray names", () => {
+  const names = TOOL_SURFACE.map(([n]) => n);
+  assert.equal(names.length, new Set(names).size, "tool surface has no duplicates");
+  assert.equal(names.filter((n) => !/^sa_[a-z]+(_[a-z]+)*$/.test(n)).length, 0, "every surface entry is an sa_* tool name");
+  const hint = renderToolSurface();
+  // repeated render is stable (the hint is rebuilt on every turn)
+  assert.equal(hint, renderToolSurface());
+  for (const n of names) assert.ok(new RegExp(`\\b${n}\\b`).test(hint), `${n} is advertised`);
+  // a surface that advertises a tool the runtime never registers is the same
+  // drift in the other direction: keep the list checkable from the outside
+  assert.equal((hint.match(/\bsa_[a-z_]+\b/g) || []).length, names.length);
 });

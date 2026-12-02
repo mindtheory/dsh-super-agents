@@ -1601,3 +1601,89 @@ iterate-plugin README 属已登记第三方信息源。本轮可移植项来自 
   `return true`（正常路径不可达）；`package.json` 的 `repository.url`（crazyasp）与实际 remote（mindtheory）不一致；
   `sa_schedule pause/resume` 目前只有工具面（无 `/schedule-toggle` 路由）。
 - 提交：`988d7df`（实现）+ 本 chore（基线 state/log），随后 `git push`；失败则保留本地提交并在交付物注明。
+
+---
+
+## 2026-12-02（周三）· as_of 2026-12-02T13:03:36-05:00 (America/New_York)
+
+结论：**已实现并推送（`49b5ac3`）**——上游 DSH 连续第四日无更新；LobeHub 52 个新提交中唯一可移植项
+#24233「提示词里的工具描述必须与运行时一致」落地为 system-prompt 工具清单的单一数据源 + 覆盖断言。
+
+### 一、上游 DSH（六路读数，全部与基线一致）
+
+1. `releases?per_page=3` 首项仍 `dsh-v0.2.3-alpha.3`（published 2026-11-28T12:36:49Z），次项 alpha.2（11-22T11:00:39Z）、
+   三项 alpha.1（11-22T03:19:36Z），与基线逐项相同。
+2. npm `dist-tags`：`latest=next=0.2.2-rc.5`、`alpha=0.2.3-alpha.3`，未变。
+3. registry `time` 逐项：alpha.3=`2026-11-28T12:35:25.749Z`、alpha.2=`2026-11-22T09:57:12.419Z`、
+   alpha.1=`2026-11-22T03:45:26.697Z`、rc.5=`2026-11-18T13:17:23.604Z`、`time.modified=2026-11-28T12:35:25.945Z`
+   —— 与基线完全一致 ⇒ **非新发布、非 dist-tag promote**。
+4. 上游 master 增量：`since=2026-12-01T18:04:37Z`（上轮 checkedAt 的 UTC 形式）返回 **0 行**；以更早整点
+   `since=2026-12-01T12:00:00Z` 交叉复核仍 **0 行**。首项仍 `841f76d3c5`（2026-11-28T11:40:37Z，alpha.3 release 合并），
+   次项 `bb64ccbbf1`（release(dsh): 0.2.3-alpha.3）。
+5. 本机：`dsh --version` = `0.2.1-rc.2`，package.json 同值（未升级，红线）。
+6. 原型 repo `dsh-superagent-prototype` 仍 `8c32a9dc5d72`（2026-10-31T12:05:39Z）。
+
+**本机官方包证据链**：`baseDir=/home/canetwork/.dsh-0.2/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai`；
+294 个 `dsh-*` 的 (名, 目录 mtime) 排序 sha256 = `5eaa8e86c696e814138154f40d8c1bc66618a57bc1d83f6f9697e8ba01ae7d7e`（第八次复算仍同）；
+baseDir 条目 305（294 dsh-* + 11 非 dsh-* 依赖）；`-path '*/node_modules' -prune -o -type f -newermt 2026-10-22` 命中 **0**；
+全树最新 mtime 仍 `2026-10-21T02:12:22.548Z`（libreoffice-kit-wasm/assets/soffice.wasm）；9 个关注包源码 mtime 逐项相等。
+
+### 二、LobeHub（双口径 52 = 52）
+
+`commits?sha=canary&since=2026-12-01T17:49:44Z&per_page=100` 返回 53 行，末行即基线首项自身 ⇒ 新增 52；
+`compare/c1c0a51b59...canary` 复核 status=ahead / ahead_by=52 / behind_by=0 / total_commits=52。分簇：
+UI 12 / Channel·协作 8 / 设备·云端机器 6 / 异构 runtime·CLI 进程 5 / API·SDK 5 / 技能·上下文·搜索·tracing 5 /
+账号池·配额 3 / 模型·宿主 LLM 2 / 项目·goal 2 / 存储·生成 1 / 服务端 DB 1 / 安全·凭据 1 / **可移植 1**。
+
+### 三、本轮落地（`49b5ac3`）
+
+**问题**：`sa_run_cancel` 自 `3745e23` 起已注册，README、SKILL、`docs/003` 采纳表、smoke/unit 测试全都有它；
+但每轮注入 system prompt 的 roster hint 是一段**手写字符串**，枚举停在 `sa_run`。结果是模型知道怎么起 run、
+怎么 `sa_say` 纠偏，**不知道能从对话里停 run**——唯一的停法仍是离开对话去点面板，正是 `#23253` 想消灭的形态
+（控制能力只在 UI 面）。这与 #24233「批量修正与运行时矛盾的 tool systemRole/说明」是同一类病：**提示词与运行时是两个事实源**。
+
+**改法**：新增 `TOOL_SURFACE`（9 条 `[工具名, 用途]`，单一数据源）+ `renderToolSurface()`，hint 由它渲染，不再手写枚举。
+守卫放在 smoke（注册感知）：hint 必须 `\b` 命中**每一个**已注册工具，且不出现未注册的 `sa_*` 名，且能列出 roster。
+unit 补表面自洽断言（无重复、命名合规、重复渲染稳定、条数等于条目数）。
+
+**反向验证**：在 /tmp 副本删掉 `sa_run_cancel` 的 surface 行后，smoke 如预期报
+`system-prompt hint must name registered tool sa_run_cancel`（unit 不红——它只校验表面内部一致性，
+注册感知的守卫刻意只放在 smoke，避免两处各断言一遍）。
+
+改动 73 行（index.js 31 / smoke 23 / unit 15 / README 7 / docs003 2），未新增依赖、未重构大文件。
+
+### 四、测试（/tmp 副本，仓库内不留 node_modules）
+
+`cp -r` 到 `/tmp/sa-test` → `rm -rf .git` → `ln -sfn <dsh install>/node_modules` → 副本内执行：
+`node --test test/unit.test.js` → **55/55 pass**（54→55）；`node test/smoke.test.mjs` →
+**`SMOKE OK: 9 tools, 8 routes, scheduler fired & failed gracefully`**（工具数/路由数不变）。仓库 `git status` 无 `node_modules`。
+
+### 五、Web 检索
+
+命中仍为已登记批次（[央广 11-02](http://news.cnr.cn/native/gd/kx/20261102/t20261102_527860134.shtml)、
+[新浪财经](https://finance.sina.com.cn/wm/2026-10-31/doc-inixcwwm7197135.shtml)、
+[阿里云开发者](https://developer.aliyun.com/article/1778659)、
+[tkaiz0406 第三方兼容性调研](https://github.com/tkaiz0406/dsh-delegation-hub/blob/main/docs/research/superagent-compatibility.md)、
+newreleases.io 的 alpha.1 镜像页）；新增一个与本插件同域无关的第三方包 `dsh-rwkv-plugin`（只登记不移植）。
+未出现官方 super agent 新能力、新原型提交或新插件机制。本轮可移植项来自 LobeHub 提交，不是检索。
+
+### 六、待人工 / 遗留（含"下轮直接跳过"理由）
+
+- **下轮直接跳过**：LobeHub 的 UI/样式簇（无面板改版需求）、Channel/协作簇（无 Channel 对象与附件面）、
+  设备/云端机器簇（无设备面）、账号池/配额簇（无计费面）、API·SDK/OpenAPI 簇（对外契约不归本插件）、
+  技能/上下文/搜索/tracing 簇（归宿主 pipeline）、异构 runtime/CLI 进程簇（本插件不派进程，run 跑在
+  `sessionController` 里）、项目/goal 簇（无成员面）、存储/生成与服务端 DB 簇（无对应对象）。
+- **红线只登记不实现**：`fd1db4a534`（OAuth 归因 + 一小时令牌，涉凭据与权限面），只写建议。
+- **`54f832d48b`（settle device runs whose process died）特别说明**：看似与启动清扫同族，但本插件已由
+  `ERR_RUN_HOST_RESTART`（宿主重启）与 `ERR_RUN_SESSION_LOST`（会话离开宿主列表）两个机器可读成因覆盖；
+  它另一半「device 暂时确认不了的条目留到下次连接再结算」在本插件不存在——单进程内 apply() 时所有
+  `running` 行必然已死，不存在"确认不了"的第三方需要探测。**下轮直接跳过**，除非出现多实例共享同一 dataDir 的需求。
+- **是否升级到 0.2.2-rc.5 / 0.2.3-alpha.3**：仍待人工（红线：不改 DSH 安装目录），迁移清单见
+  `state.json → dsh.upstream.upgradeWatchlist`（未变）；Node 仍要求 ≥24.22.3（本机 v24.21.0）。
+- 沿用遗留不实现（不变）：面板 `removeAgent` 无 in-flight 锁；`scheduler.fire()` 在 `makeRun()` 返回 `null` 时仍
+  `return true`（正常路径不可达）；`package.json` 的 `repository.url`（crazyasp）与实际 remote（mindtheory）不一致；
+  `sa_schedule pause/resume` 目前只有工具面（无 `/schedule-toggle` 路由）。
+- 新遗留（供下轮判断）：`TOOL_SURFACE` 与 `ctx.tools.register` 仍是两处（一个数据源 + 一个守卫断言），
+  若要彻底单源得让注册循环读 `TOOL_SURFACE`——那会把"用途句"耦合进注册表、并让 9 个 `defineTool` 的
+  schema 无法就近阅读，属结构重构，留待人工决定；本轮刻意只做守卫。
+- 提交：`49b5ac3`（实现）+ 本 chore（基线 state/log），随后 `git push`。

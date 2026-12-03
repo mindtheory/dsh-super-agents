@@ -1687,3 +1687,91 @@ newreleases.io 的 alpha.1 镜像页）；新增一个与本插件同域无关�
   若要彻底单源得让注册循环读 `TOOL_SURFACE`——那会把"用途句"耦合进注册表、并让 9 个 `defineTool` 的
   schema 无法就近阅读，属结构重构，留待人工决定；本轮刻意只做守卫。
 - 提交：`49b5ac3`（实现）+ 本 chore（基线 state/log），随后 `git push`。
+
+---
+
+## 2026-12-03 · 本机宿主升级到 0.2.3-alpha.3；移植「run 模型溯源」
+
+### 一、本轮最重要的发现不在上游：本机 DSH 已从 0.2.1-rc.2 升到 0.2.3-alpha.3
+
+| 项 | 旧基线（12-02） | 本轮读数（12-03） |
+| --- | --- | --- |
+| `dsh --version` / install package.json | `0.2.1-rc.2` | **`0.2.3-alpha.3`**（package.json mtime 2026-12-03T12:32:38-05:00） |
+| `/home/canetwork/.dsh-0.2/bin/dsh` 符号链接 | — | mtime 2026-12-03T07:51-05:00 |
+| Node | v24.21.0（低于宿主门槛） | **v24.23.0**（满足 `^24.22.3`） |
+| `@deepseek-ai` 目录条目 / `dsh-*` | 305 / 294 | **366 / 356** |
+| 整树 (名,目录 mtime) 指纹 | `5eaa8e86…` | **`546d90c7…`** |
+| 全树最新 mtime | 2026-10-21T02:12:22.548Z | 2026-12-03T12:32:42.260Z |
+
+这是**宿主状态变化，不是上游新 release**（上游首项仍是 11-28 的 alpha.3）。按红线没有改 DSH 安装目录，
+只记录并核验本插件在新宿主上的可用性。
+
+### 二、兼容性核验（在真实 alpha.3 运行时，而不只看单测）
+
+- `sessionController` 五个方法签名都在：`create(SessionCreateRequest{cwd,…})`、`selectModel`、
+  `prompt(requestId/sessionId/mode/content, signal)`、`list`、`cancel`；`api-session/status(sessionId, running)`
+  事件签名未变。
+- 运行时 `Tool.listTools` 能看到 9 个 `sa_*` 工具（`defineTool` 链路正常）；8 条面板路由返回 **401（已注册、鉴权拒绝）
+  而不是 404**。
+- 本轮定时 run 本身就是 alpha.3 上的产物：`sc.create({cwd})` → `selectModel` → `sc.prompt` → 事件收口全链路跑通。
+- 依赖版本：cordis `4.2.0-alpha.2`、dsh-tools `0.2.3-alpha.3`、schemastery `3.20.0-alpha.2`。
+
+**一次差点误判的口径问题**：`package.json` 里的四个范围（`engines.dsh >=0.2.0`、peer 的 `^0.2.1-rc.2` /
+`^4.0.5` / `^3.18.5`）在**普通 semver** 下对 alpha.3 全部不满足，看上去像必须改 manifest。但宿主自己的检查
+（dsh-app-boot）用的是 `semver.satisfies(..., { includePrerelease: true })`，且 **`engines.dsh` 存在时 peerDependencies
+被忽略**——四个范围实际全部通过。故本轮**没有**改 `package.json`（否则就是为一个不存在的故障改兼容声明）。
+
+未验证的一项：client half 的 **LIVE 渲染**——当前没有已连接的 Harness 页面，`cordis_inspect` 的 client Slots 查询
+直接报 no connected page。机制层面它仍用 `window.__ModuleLoader__.load` + `ctx.slots.inject`，与 alpha.3 自带的
+`ui-session-panel` 相同；但"面板真的能出"留待下次在 GUI 里确认。
+
+### 三、上游 DSH 读数（六路）
+
+① `releases?per_page=3` 首项仍 `dsh-v0.2.3-alpha.3`（2026-11-28T12:36:49Z），次/三项 alpha.2、alpha.1 未变；
+② `dist-tags` latest=next=`0.2.2-rc.5`、alpha=`0.2.3-alpha.3`（与基线同）；③ registry `time` 逐项与
+`time.modified`（2026-11-28T12:35:25.945Z）完全一致 ⇒ 非新发布、非 promote；④ `commits?sha=master&since=`
+用上轮 `checkedAt` 的 UTC（12-02T18:03:36Z）与更早整点（12-02T12:00:00Z）**双 since 交叉复核均 0 行**，master 首项
+仍 `841f76d3c5`；⑤ 本机已是 alpha.3、Node v24.23.0；⑥ 原型 repo 仍 `8c32a9dc5d72`。第三方观察站 dsh-ai.com
+12-03 日报也写「过去24小时官方仓库无新提交」，与 API 读数互相印证（非单点假阴性）。
+
+Web 检索没有新的官方能力公告：知乎 11-23 文章讲的是 alpha.3 已登记内容（办公全家桶/飞书QQ派活，均宿主层）；
+插件生态新增若干第三方挂件/PPT/笔记/审批/DB 插件，与本插件不同域，只登记不移植。
+
+### 四、LobeHub 41 个提交（双口径对平 41=41）
+
+`commits?sha=canary&since=2026-12-02T16:56:21Z&per_page=100` 返回 42 行，末行是基线首项自身 ⇒ 42−1=41；
+`compare/263ce0304a...canary` 复核 `ahead_by=41 / behind_by=0`，两口径相等。分簇：UI 7、设备/云端机器/CLI 6、
+Channel/webhook 8、计费/usage 3、异构/外部 agent 3、SDK/宿主 runtime 3、其他单点 5、release/chore/merge 5、
+**可移植 1**——`5b8fa079f1 fix(agent-runtime): record the model a run called in its trace header`。
+
+### 五、实现：run 行记录「到底申请了哪个模型、是否真的生效」
+
+原来 `run.model` 只存**单次覆盖**：继承 agent 默认模型的 run 读起来像"没模型"，而 `selectModel` 被拒时
+只写进日志、行里仍像请求已生效（`sa_runs` 会把人引到错的模型上，用量/失败归因也就错了）。现在：
+
+- `modelRequested`：`run.model → agent.model → config.defaultModel` 解析结果（空 = 宿主默认）；
+- `modelApplied`：`true` / `false` / `null`（无请求）。格式不对（缺 `provider/`）或宿主无 `selectModel` 也记为 `false` 并留日志；
+- 面板「运行记录」显示 `model: …`，未生效时附「未生效，走宿主默认」；
+- 不改行为：拒绝覆盖的 run 仍照常在宿主默认模型上跑完，只是不再谎称用了请求的模型。
+
+改动 87 行（index.js 27 / client.js 5 / unit 57 / README 2），未新增依赖、未重构大文件。
+
+### 六、测试（/tmp 副本，仓库内不留 node_modules）
+
+`cp -r` 到 `/tmp/sa-test` → `rm -rf .git` → `ln -sfn <alpha.3 install>/node_modules` → 副本内执行：
+`node --test test/unit.test.js` → **58/58 pass**（55→58，+3：覆盖被接受→true、被拒绝→false 且 run 仍完成、
+无请求→null 且不调用 selectModel）；`node test/smoke.test.mjs` →
+**`SMOKE OK: 9 tools, 8 routes, scheduler fired & failed gracefully`**。仓库 `git status` 无 `node_modules`。
+
+### 七、待人工 / 下轮直接跳过
+
+- **下轮直接跳过**：LobeHub 的 UI/呈现簇、设备/云端机器/CLI 簇、Channel/webhook 簇、计费/usage 簇、
+  异构/外部 agent 簇、SDK/宿主流簇、服务端 DB 簇——本插件无这些对象；release/chore/merge 不裁决。
+- **红线只登记不实现**：`0f04bb2a80`（设备凭据授权跟随批准模式，涉凭据/权限面）。
+- **一项待 LIVE 确认**：alpha.3 下 client half 的面板渲染（无连接页面，未做 GUI 验证）。
+- **宿主升级遗留**：`dsh-experimental-agent-team` 在 alpha.3 中已不存在（本插件不依赖）；
+  `docs/002` 里 `sc.create({cwd})` 的调用形态仍然正确，无需改文档。
+- 沿用遗留不实现（不变）：面板 `removeAgent` 无 in-flight 锁；`scheduler.fire()` 在 `makeRun()` 返回 `null` 时仍
+  `return true`（正常路径不可达）；`package.json` 的 `repository.url`（crazyasp）与实际 remote（mindtheory）不一致；
+  `sa_schedule pause/resume` 仍只有工具面。
+- 提交：`557c3bf`（实现）+ 本 chore（基线 state/log），随后 `git push`（本轮网络多次失败，失败则保留本地提交并在交付物注明）。

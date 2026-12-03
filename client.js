@@ -46,6 +46,7 @@ window.__ModuleLoader__.load({
         "panel.detail": "详情",
         "panel.cancelRun": "取消运行",
         "panel.confirmDel": "删除智能体",
+        "panel.modelFallback": "未生效，走宿主默认",
       },
       en: {
         "panel.title": "Super Agents",
@@ -66,6 +67,7 @@ window.__ModuleLoader__.load({
         "panel.detail": "Detail",
         "panel.cancelRun": "Cancel run",
         "panel.confirmDel": "Delete agent",
+        "panel.modelFallback": "not applied, host default",
       },
     };
     function currentLang() {
@@ -170,6 +172,9 @@ window.__ModuleLoader__.load({
         h(StatusTag, { status: r.status }),
         h("span", { className: "saMono" }, r.id),
         h("span", null, r.agentName),
+        (r.modelRequested || r.model)
+          ? h("span", { className: "saMono" }, "model: " + (r.modelRequested || r.model) + (r.modelApplied === false ? " (" + t("panel.modelFallback") + ")" : ""))
+          : null,
         h("span", { className: "saMono", style: { maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, (r.taskText || "").slice(0, 60)),
         h("button", { className: "saBtn", onClick: function () { props.controller.openDetail(r.id); } }, t("panel.detail")),
         live ? h("button", { className: "saBtn", onClick: function () { props.controller.cancelRun(r.id); } }, t("panel.cancelRun")) : null

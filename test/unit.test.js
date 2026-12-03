@@ -297,6 +297,63 @@ test("runner: transient failure retries the same run and then completes", async 
   assert.equal(promptCalls, 2);
 });
 
+test("runner: an accepted model override is recorded as applied on the run row", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-test-"));
+  let selected = null;
+  const sc = {
+    create: async () => ({ sessionId: "s-1" }),
+    selectModel: async (request) => { selected = `${request.provider}/${request.model}`; },
+    prompt: async () => ({}),
+    list: async () => ({ items: [{ sessionId: "s-1", running: false }] }),
+    cancel: () => {},
+  };
+  const { ledger, agent, runner } = makeTestRunner(dir, sc);
+  const run = runner.makeRun(agent, { taskText: "x", model: "deepseek-official/deepseek-flash" });
+  runner.enqueue(run);
+  const row = await waitForStatus(ledger, run.id, ["done", "done_no_artifact", "failed"]);
+  assert.equal(row.modelRequested, "deepseek-official/deepseek-flash");
+  assert.equal(row.modelApplied, true);
+  assert.equal(selected, "deepseek-official/deepseek-flash");
+});
+
+test("runner: a rejected model override is recorded as unapplied, not as the model used", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-test-"));
+  const sc = {
+    create: async () => ({ sessionId: "s-1" }),
+    selectModel: async () => { throw new Error("model not routable"); },
+    prompt: async () => ({}),
+    list: async () => ({ items: [{ sessionId: "s-1", running: false }] }),
+    cancel: () => {},
+  };
+  const { ledger, agent, runner } = makeTestRunner(dir, sc);
+  const run = runner.makeRun(agent, { taskText: "x", model: "no-such-provider/no-such-model" });
+  runner.enqueue(run);
+  const row = await waitForStatus(ledger, run.id, ["done", "done_no_artifact", "failed"]);
+  // the run still completes on the host default; only the claim changes
+  assert.equal(row.status, "done_no_artifact");
+  assert.equal(row.modelRequested, "no-such-provider/no-such-model");
+  assert.equal(row.modelApplied, false);
+});
+
+test("runner: a run with no model request records the host default as such", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-test-"));
+  let selectCalls = 0;
+  const sc = {
+    create: async () => ({ sessionId: "s-1" }),
+    selectModel: async () => { selectCalls += 1; },
+    prompt: async () => ({}),
+    list: async () => ({ items: [{ sessionId: "s-1", running: false }] }),
+    cancel: () => {},
+  };
+  const { ledger, agent, runner } = makeTestRunner(dir, sc);
+  const run = runner.makeRun(agent, { taskText: "x" }); // agent.model is ""
+  runner.enqueue(run);
+  const row = await waitForStatus(ledger, run.id, ["done", "done_no_artifact", "failed"]);
+  assert.equal(row.modelRequested, "");
+  assert.equal(row.modelApplied, null);
+  assert.equal(selectCalls, 0);
+});
+
 test("runner: exhausted retries end as failed with a transient error code", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-test-"));
   let promptCalls = 0;

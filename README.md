@@ -26,7 +26,7 @@ The engineering baseline — philosophy, domain discipline, idempotent ids, heal
 | **Self-scheduled work** | `sa_schedule` registers cron / fixed-interval / one-shot triggers. A central tick scans due schedules and auto-dispatches runs — agents "pick up work by themselves". |
 | **Gets stronger every run** | After each successful run, a reflection run distills ≤8 reusable lessons into the agent's `playbook.md`, which is injected into every future dispatch (rolling 60-line cap). |
 | **Web GUI panel** | A sidebar panel (agents, dispatch box, run feed, result viewer) served by the host's own web server. |
-| **Model routing per agent** | Each agent picks `provider/model`; empty falls back to the plugin default, then the host default. |
+| **Model routing per agent** | Each agent picks `provider/model`; empty falls back to the plugin default, then the host default. Every run row records `modelRequested` (the resolved request, empty = host default) and `modelApplied` (`true`/`false`/`null`), so `sa_runs` says whether the override actually landed instead of echoing the request. |
 
 ## Requirements
 

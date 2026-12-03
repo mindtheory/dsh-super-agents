@@ -1009,18 +1009,39 @@ function makeRunner(ctx, config, ledger, state, health) {
     log(run.id, `session ${sessionId}`);
     if (flight.cancelled) { settleCancelled(run.id); return; }
 
+    // Which model a run actually asked the host to use belongs in the run
+    // record, not only in its log: `run.model` is just the per-run override, so
+    // a run that inherited the agent's model read as "no model", and a rejected
+    // `selectModel` fell back to the host default while the row kept claiming
+    // the requested one. Persist the resolved request and whether the host
+    // applied it; `null` means there was no request at all (host default).
+    // LobeHub #24344 made the same point: a run's trace has to name the model
+    // it called, or usage and failures get attributed to the wrong one.
     const modelStr = run.model || agent.model || config.defaultModel || "";
-    if (modelStr && typeof sc.selectModel === "function") {
-      const slash = modelStr.indexOf("/");
-      if (slash > 0) {
+    let modelApplied = null;
+    if (modelStr) {
+      modelApplied = false;
+      if (typeof sc.selectModel !== "function") {
+        log(run.id, "model request ignored: host has no selectModel");
+      } else if (modelStr.indexOf("/") <= 0) {
+        log(run.id, `model request ignored (expected provider/model): ${modelStr}`);
+      } else {
+        const slash = modelStr.indexOf("/");
         try {
           await sc.selectModel({ sessionId, provider: modelStr.slice(0, slash), model: modelStr.slice(slash + 1) });
+          modelApplied = true;
           log(run.id, `model ${modelStr}`);
         } catch (err) {
           log(run.id, `selectModel failed (keep default): ${String((err && err.message) || err).slice(0, 200)}`);
         }
       }
     }
+    patchRun(run.id, {
+      // The resolved request: run override -> agent default -> plugin default.
+      // Empty means the host default is in charge.
+      modelRequested: modelStr,
+      modelApplied,
+    });
 
     const timer = setTimeout(() => controller.abort(), config.runTimeoutMs || 1800000);
     try {

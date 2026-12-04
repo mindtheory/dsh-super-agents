@@ -7,6 +7,10 @@
 #   dataDir        ledger root; empty = $DSH_HOME/dsh-super-agents (recommended)
 #   defaultModel   "provider/model" for runs when an agent has no model set;
 #                  empty = the host's default model
+#   fallbackModel  backup "provider/model": a transient failure, or a run that
+#                  ends with no artifact (the trace of a model endpoint dying
+#                  mid-session), replays once on this model instead of the
+#                  same one; empty = never switch
 #   defaultCwd     fallback working directory for runs; empty = host process cwd
 #   maxConcurrent  parallel worker cap; extra runs queue
 #   runTimeoutMs   hard limit per run (default 30 min), then cancelled
@@ -18,8 +22,9 @@
       config:
         dataDir: ''
         defaultModel: ''
+        fallbackModel: ''
         maxConcurrent: 2
         runTimeoutMs: 1800000
         tickSeconds: 30
         allowLanState: true
-# reload-trigger 1794306263
+# reload-trigger 1794399900

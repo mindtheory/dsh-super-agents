@@ -39,6 +39,12 @@ const Config = z.object({
   retryMaxAttempts: z.number().default(2),
   retryBaseDelayMs: z.number().default(2000),
   pollIntervalMs: z.number().default(5000),
+  // backup model "provider/model": when a run transiently fails — or ends
+  // with no artifact, the usual trace of a model endpoint dying mid-session
+  // (ECONNREFUSED leaves the session idle with nothing written) — the next
+  // attempt switches to this model instead of replaying the same one.
+  // Empty = never switch (replay the same model, the old behaviour).
+  fallbackModel: z.string().default(""),
 });
 
 // ---------------------------------------------------------------------------
@@ -933,8 +939,20 @@ function makeRunner(ctx, config, ledger, state, health) {
           // run row (attempts persisted, so replay-after-restart stays bounded).
           if (transient && attempt < retryMaxAttempts) {
             const delay = retryDelay(attempt + 1, retryBaseDelayMs);
-            patchRun(run.id, { status: "queued", attempts: attempt, error: `transient failure; retry ${attempt + 1}/${retryMaxAttempts} in ${delay}ms: ${message}` });
-            log(run.id, `retry ${attempt + 1}/${retryMaxAttempts} in ${delay}ms: ${message}`);
+            // a dead/overloaded endpoint rarely recovers inside the backoff
+            // window: with a backup model configured, the replay switches to
+            // it (persisted on the run row, so a replay-after-restart keeps
+            // the switch; the guard stops a loop when already on fallback).
+            const toFallback = Boolean(config.fallbackModel) && run.model !== config.fallbackModel;
+            if (toFallback) run.model = config.fallbackModel;
+            const switchNote = toFallback ? ` on fallback model ${config.fallbackModel}` : "";
+            patchRun(run.id, {
+              status: "queued",
+              attempts: attempt,
+              ...(toFallback ? { model: config.fallbackModel } : {}),
+              error: `transient failure; retry ${attempt + 1}/${retryMaxAttempts} in ${delay}ms${switchNote}: ${message}`,
+            });
+            log(run.id, `retry ${attempt + 1}/${retryMaxAttempts} in ${delay}ms${switchNote}: ${message}`);
             setTimeout(() => enqueue(run), delay);
             return;
           }
@@ -1138,6 +1156,21 @@ function makeRunner(ctx, config, ledger, state, health) {
     try {
       resultHead = fs.readFileSync(run.resultPath, "utf8").slice(0, 200);
     } catch { /* no artifact */ }
+    // no artifact + backup model configured: the session most likely died on
+    // its model endpoint (idle with nothing written). Replay once on the
+    // fallback model instead of settling done_no_artifact; the attempts cap
+    // and the model guard keep this to a single switch per run.
+    if (!resultHead && config.fallbackModel && run.model !== config.fallbackModel && (run.attempts || 1) < retryMaxAttempts) {
+      run.model = config.fallbackModel;
+      patchRun(run.id, {
+        status: "queued",
+        model: config.fallbackModel,
+        error: `no artifact on attempt ${run.attempts}; retry ${run.attempts + 1}/${retryMaxAttempts} on fallback model ${config.fallbackModel}`,
+      });
+      log(run.id, `no artifact; retry ${run.attempts + 1}/${retryMaxAttempts} on fallback model ${config.fallbackModel}`);
+      setTimeout(() => enqueue(run), retryDelay(2, retryBaseDelayMs));
+      return;
+    }
     patchRun(run.id, {
       status: resultHead ? "done" : "done_no_artifact",
       endedAt: new Date().toISOString(),

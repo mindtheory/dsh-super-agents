@@ -373,6 +373,84 @@ test("runner: exhausted retries end as failed with a transient error code", asyn
   assert.equal(row.errorCode, "ERR_RUN_TRANSIENT");
 });
 
+test("runner: a transient failure replays on the fallback model", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-test-"));
+  fs.mkdirSync(path.join(dir, "results"), { recursive: true });
+  let promptCalls = 0;
+  const selected = [];
+  let run;
+  const sc = {
+    create: async () => ({ sessionId: "s-1" }),
+    selectModel: async (r) => { selected.push(`${r.provider}/${r.model}`); },
+    prompt: async () => {
+      promptCalls += 1;
+      // the exact trace of a dead model endpoint (local-qwen ECONNREFUSED)
+      if (promptCalls === 1) throw new Error("Connection error.: connect ECONNREFUSED 192.168.1.50:8731");
+      fs.writeFileSync(run.resultPath, "recovered\n");
+      return {};
+    },
+    list: async () => ({ items: [{ sessionId: "s-1", running: false }] }),
+    cancel: () => {},
+  };
+  const { ledger, agent, runner } = makeTestRunner(dir, sc, { fallbackModel: "backup/model-b" });
+  run = runner.makeRun(agent, { taskText: "x" });
+  runner.enqueue(run);
+  const row = await waitForStatus(ledger, run.id, ["done", "done_no_artifact", "failed", "timeout"]);
+  assert.equal(row.status, "done");
+  assert.equal(row.attempts, 2);
+  assert.equal(row.model, "backup/model-b", "the replay carries the fallback model on the run row");
+  assert.deepEqual(selected, ["backup/model-b"], "attempt 1 asked no model (host default), attempt 2 the fallback");
+});
+
+test("runner: a no-artifact run replays once on the fallback model", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-test-"));
+  fs.mkdirSync(path.join(dir, "results"), { recursive: true });
+  let promptCalls = 0;
+  let run;
+  const sc = {
+    create: async () => ({ sessionId: "s-1" }),
+    selectModel: async () => {},
+    // attempt 1 goes idle without writing the artifact (endpoint died
+    // mid-session); attempt 2 on the fallback model delivers it
+    prompt: async () => {
+      promptCalls += 1;
+      if (promptCalls === 2) fs.writeFileSync(run.resultPath, "ok\n");
+      return {};
+    },
+    list: async () => ({ items: [{ sessionId: "s-1", running: false }] }),
+    cancel: () => {},
+  };
+  const { ledger, agent, runner } = makeTestRunner(dir, sc, { fallbackModel: "backup/model-b" });
+  run = runner.makeRun(agent, { taskText: "x" });
+  runner.enqueue(run);
+  const row = await waitForStatus(ledger, run.id, ["done", "done_no_artifact", "failed", "timeout"]);
+  assert.equal(row.status, "done");
+  assert.equal(row.attempts, 2);
+  assert.equal(row.model, "backup/model-b");
+  assert.equal(promptCalls, 2);
+});
+
+test("runner: the fallback switch happens at most once per run", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-test-"));
+  let promptCalls = 0;
+  const sc = {
+    create: async () => ({ sessionId: "s-1" }),
+    selectModel: async () => {},
+    prompt: async () => { promptCalls += 1; return {}; }, // never writes the artifact
+    list: async () => ({ items: [{ sessionId: "s-1", running: false }] }),
+    cancel: () => {},
+  };
+  const { ledger, agent, runner } = makeTestRunner(dir, sc, { fallbackModel: "backup/model-b" });
+  const run = runner.makeRun(agent, { taskText: "x" });
+  runner.enqueue(run);
+  const row = await waitForStatus(ledger, run.id, ["done", "done_no_artifact", "failed", "timeout"]);
+  // one switch, then settle: no infinite fallback loop even though every
+  // attempt ends without an artifact
+  assert.equal(row.status, "done_no_artifact");
+  assert.equal(row.attempts, 2);
+  assert.equal(promptCalls, 2);
+});
+
 test("runner: deterministic failures do not retry", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-test-"));
   let promptCalls = 0;

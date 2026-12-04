@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "description": "Frontier watcher baseline. Read at the start of every run; diff sources against these values, then update before exit.",
-  "checkedAt": "2026-12-03T13:06:16-05:00",
+  "checkedAt": "2026-12-04T13:02:17-05:00",
   "repo": {
     "path": "/home/canetwork/dsh/dsh-super-agents",
-    "head": "557c3bf",
+    "head": "2b58c24",
     "version": "0.1.0",
-    "headNote": "本轮功能提交为 557c3bf（run 行记录 modelRequested/modelApplied：一次运行到底向宿主申请了哪个模型、是否真的生效）。head 记录为该功能提交，基线 chore 追加在其后。同日发现本机宿主已从 0.2.1-rc.2 升级到 0.2.3-alpha.3（非本插件改动）。"
+    "headNote": "本轮无功能提交（上游与 LobeHub 均无可移植项）。工作区起点已是另一会话在 2026-12-04T08:08Z 提交并推送的 2b58c24（fallbackModel：瞬时失败重放 / done_no_artifact 前切备用模型，61 单测）；state 的 head 从 557c3bf 追平到它，本轮只追加基线 chore。"
   },
   "dsh": {
     "version": "0.2.3-alpha.3",
@@ -20,8 +20,8 @@
       "latestReleaseTag": "dsh-v0.2.3-alpha.3",
       "latestReleaseAt": "2026-11-28T12:36:49Z",
       "releaseChanged": false,
-      "releaseCheckedAt": "2026-12-03T13:06:16-05:00",
-      "releaseCheckNote": "2026-12-03 六路读数：① releases?per_page=3 首项仍 dsh-v0.2.3-alpha.3（published 2026-11-28T12:36:49Z），次项 alpha.2（11-22T11:00:39Z）、三项 alpha.1（11-22T03:19:36Z），未变；② npm dist-tags latest=next=0.2.2-rc.5、alpha=0.2.3-alpha.3（与基线同）；③ registry time 逐项 alpha.3=2026-11-28T12:35:25.749Z、alpha.2=2026-11-22T09:57:12.419Z、alpha.1=2026-11-22T03:45:26.697Z、rc.5=2026-11-18T13:17:23.604Z、time.modified=2026-11-28T12:35:25.945Z，与基线完全一致 ⇒ 非新发布、非 promote；④ 上游 master 增量 0 行（since=2026-12-02T18:03:36Z 与更早整点 2026-12-02T12:00:00Z 双 since 交叉复核均 0，首项仍 841f76d3c5 / 2026-11-28T11:40:37Z；第三方观察站 dsh-ai.com 12-03 日报亦记「过去24小时官方仓库无新提交」）；⑤ 本机 dsh --version 与 package.json 均已是 0.2.3-alpha.3（见 hostUpgrade），Node v24.23.0；⑥ 原型 repo 仍 8c32a9dc5d72。结论：上游无新发布，但本机宿主被升级到 alpha.3，插件兼容性已核验（见 upgradeWatchlist）。",
+      "releaseCheckedAt": "2026-12-04T13:02:17-05:00",
+      "releaseCheckNote": "2026-12-04 六路读数：① releases?per_page=3 首项仍 dsh-v0.2.3-alpha.3（published 2026-11-28T12:36:49Z），次项 alpha.2（11-22T11:00:39Z）、三项 alpha.1（11-22T03:19:36Z），未变；② npm dist-tags latest=next=0.2.2-rc.5、alpha=0.2.3-alpha.3（与基线同）；③ registry time 逐项 alpha.3=2026-11-28T12:35:25.749Z、alpha.2=2026-11-22T09:57:12.419Z、alpha.1=2026-11-22T03:45:26.697Z、rc.5=2026-11-18T13:17:23.604Z、time.modified=2026-11-28T12:35:25.945Z，与基线完全一致 ⇒ 非新发布、非 promote；④ 上游 master 增量 0 行（since=2026-12-03T18:06:16Z 与更早整点 2026-12-03T12:00:00Z 双 since 交叉复核均 0，首项仍 841f76d3c5 / 2026-11-28T11:40:37Z；第三方 dsh-ai.com 12-04 日报写明「官方这天没有新提交」，并记社区讨论 #14864 担忧项目近一周停更，未见官方确认）；⑤ 本机 dsh --version 与 package.json 均 0.2.3-alpha.3、Node v24.23.0（与基线同）；⑥ 原型 repo 仍 8c32a9dc5d72。结论：上游连续第 6 个自然日无新发布/新提交，本机宿主未再变化（包指纹 546d90c7… 复算一致），无新能力可移植。",
       "npmDistTagLatest": "0.2.2-rc.5",
       "upgradeAvailable": false,
       "headlineChanges": [
@@ -37,7 +37,7 @@
       ],
       "note": "2026-12-03 关键变化不在上游而在本机：DSH 安装目录已是 0.2.3-alpha.3（package.json 2026-12-03T12:32:38Z，bin 符号链接 12:51Z），Node 同步升到 v24.23.0。本插件在该宿主上实测可用：9 个 sa_* 工具在运行时可见、8 条面板路由返回 401（已注册，非 404）、sessionController 的 create/selectModel/prompt/list/cancel 签名都在、api-session/status 事件签名未变、本轮定时 run 经 sc.create({cwd})+sc.prompt+事件收口全链路跑通。upgradeWatchlist 的每一项都已重估（结论见该数组）。alpha.3 的新能力（语音、IM、Office 预览、连接器页、PTC 执行器、SQLite 归档等）仍全在宿主层；与本插件同域的唯一可移植项 schedule Source 投递已在 af30ed6 落地。历史：2026-11-28 alpha.3 发布后连续 4 轮无后续提交，2026-12-02 之前本机一直是 0.2.1-rc.2。",
       "npmDistTagNext": "0.2.2-rc.5",
-      "npmQueryMethodNote": "2026-11-28 读数：registry dist-tags latest=0.2.2-rc.5（2026-11-18）、next=0.2.2-rc.5（2026-11-18）、alpha=0.2.3-alpha.3（2026-11-28T12:35:25.749Z）。仍用 registry HTTP 直读（本机 npm 缓存 EACCES 未修）。注意：npm 上不存在 dsh@0.2.3-alpha.3 以外的 promote 迹象（time 逐项与 modified 已核）。 2026-11-30 读数：dist-tags latest=next=0.2.2-rc.5、alpha=0.2.3-alpha.3（与基线同）；registry time 逐项 alpha.3=2026-11-28T12:35:25.749Z、alpha.2=2026-11-22T09:57:12.419Z、alpha.1=2026-11-22T03:45:26.697Z、rc.5=2026-11-18T13:17:23.604Z、time.modified=2026-11-28T12:35:25.945Z，与基线完全一致 ⇒ 无新发布、也无 dist-tag promote。 2026-12-01 读数：dist-tags latest=next=0.2.2-rc.5、alpha=0.2.3-alpha.3（与基线同）；registry time 逐项 alpha.3=2026-11-28T12:35:25.749Z、alpha.2=2026-11-22T09:57:12.419Z、alpha.1=2026-11-22T03:45:26.697Z、rc.5=2026-11-18T13:17:23.604Z、time.modified=2026-11-28T12:35:25.945Z，与基线完全一致 ⇒ 无新发布、也无 dist-tag promote。 2026-12-02 读数：dist-tags latest=next=0.2.2-rc.5、alpha=0.2.3-alpha.3（与基线同）；registry time 逐项与 time.modified（2026-11-28T12:35:25.945Z）完全一致 ⇒ 无新发布、也无 dist-tag promote。",
+      "npmQueryMethodNote": "2026-11-28 读数：registry dist-tags latest=0.2.2-rc.5（2026-11-18）、next=0.2.2-rc.5（2026-11-18）、alpha=0.2.3-alpha.3（2026-11-28T12:35:25.749Z）。仍用 registry HTTP 直读（本机 npm 缓存 EACCES 未修）。注意：npm 上不存在 dsh@0.2.3-alpha.3 以外的 promote 迹象（time 逐项与 modified 已核）。 2026-11-30 读数：dist-tags latest=next=0.2.2-rc.5、alpha=0.2.3-alpha.3（与基线同）；registry time 逐项 alpha.3=2026-11-28T12:35:25.749Z、alpha.2=2026-11-22T09:57:12.419Z、alpha.1=2026-11-22T03:45:26.697Z、rc.5=2026-11-18T13:17:23.604Z、time.modified=2026-11-28T12:35:25.945Z，与基线完全一致 ⇒ 无新发布、也无 dist-tag promote。 2026-12-01 读数：dist-tags latest=next=0.2.2-rc.5、alpha=0.2.3-alpha.3（与基线同）；registry time 逐项 alpha.3=2026-11-28T12:35:25.749Z、alpha.2=2026-11-22T09:57:12.419Z、alpha.1=2026-11-22T03:45:26.697Z、rc.5=2026-11-18T13:17:23.604Z、time.modified=2026-11-28T12:35:25.945Z，与基线完全一致 ⇒ 无新发布、也无 dist-tag promote。 2026-12-02 读数：dist-tags latest=next=0.2.2-rc.5、alpha=0.2.3-alpha.3（与基线同）；registry time 逐项与 time.modified（2026-11-28T12:35:25.945Z）完全一致 ⇒ 无新发布、也无 dist-tag promote。 2026-12-04 读数：dist-tags latest=next=0.2.2-rc.5、alpha=0.2.3-alpha.3（与基线同）；registry time 逐项与 time.modified（2026-11-28T12:35:25.945Z）完全一致 ⇒ 无新发布、也无 dist-tag promote。",
       "npmDistTagAlpha": "0.2.3-alpha.3",
       "upgradeWatchlist": [
         "会话 cwd 委派参数被移除（alpha.1）：已核验通过（2026-12-03，0.2.3-alpha.3 运行时）——SessionCreateRequest 仍有 cwd，本插件 sc.create({cwd}) 成功建会话并跑完本轮 run；无需迁移",
@@ -51,7 +51,7 @@
         "Web 插件按包启用 JS/CSS 隔离、ui-slots/ui-primitives/ui-dockkit 改为插件包（alpha.3）：client half 仍用 window.__ModuleLoader__.load + ctx.slots.inject（官方 ui-session-panel 同机制）；因当前没有已连接的 Harness 页面，未做 LIVE 渲染验证——下轮在 GUI 里确认面板能出",
         "React 19（alpha.3）：client half 只用 react.createElement，无弃用 API；同样待 LIVE 确认"
       ],
-      "upstreamQueryMethodNote": "2026-11-28 口径修正（测量修正≠上游变更）：此前用 `commits?per_page=5`（不带 sha）的首项判断「上游 main 自 alpha.2 后无新提交」不可靠——master 上 committer date 落在 11-22~11-27 的提交至少 100 条（GitHub 分页上限），单看首项/日期无法区分「提交日期」与「进入 master 的批次」。自本轮起固定两路口径：a) `commits?sha=master&since=<上轮 checkedAt>&per_page=100` 取增量行数；b) releases + registry `time`（含 time.modified）判断新发布/promote。两者与 alpha.3 release 合并时间（841f76d3c5 / 2026-11-28T11:40:37Z）对平后才记「有更新」。 2026-11-30 复算：`commits?sha=master&since=2026-11-29T18:05:23Z`（上轮 checkedAt 的 UTC 形式）返回 0 行，`since=2026-11-29T12:00:00Z` 交叉复核亦 0 行；master 首项仍 841f76d3c5（2026-11-28T11:40:37Z），release(dsh) bb64ccbbf1 仍是次项 ⇒ 口径与上轮一致，非假阴性。 2026-12-01 复算：`commits?sha=master&since=2026-11-30T18:02:16Z`（上轮 checkedAt 2026-11-30T13:02:16-05:00 的 UTC 形式）返回 0 行，`since=2026-11-30T12:00:00Z` 交叉复核亦 0 行；master 首项仍 841f76d3c5（2026-11-28T11:40:37Z）⇒ 口径与上轮一致，非假阴性。 2026-12-02 复算：`commits?sha=master&since=2026-12-01T18:04:37Z`（上轮 checkedAt 2026-12-01T13:04:37-05:00 的 UTC 形式）返回 0 行，`since=2026-12-01T12:00:00Z` 交叉复核亦 0 行；master 首项仍 841f76d3c5（2026-11-28T11:40:37Z）⇒ 口径与上轮一致，非假阴性。"
+      "upstreamQueryMethodNote": "2026-11-28 口径修正（测量修正≠上游变更）：此前用 `commits?per_page=5`（不带 sha）的首项判断「上游 main 自 alpha.2 后无新提交」不可靠——master 上 committer date 落在 11-22~11-27 的提交至少 100 条（GitHub 分页上限），单看首项/日期无法区分「提交日期」与「进入 master 的批次」。自本轮起固定两路口径：a) `commits?sha=master&since=<上轮 checkedAt>&per_page=100` 取增量行数；b) releases + registry `time`（含 time.modified）判断新发布/promote。两者与 alpha.3 release 合并时间（841f76d3c5 / 2026-11-28T11:40:37Z）对平后才记「有更新」。 2026-11-30 复算：`commits?sha=master&since=2026-11-29T18:05:23Z`（上轮 checkedAt 的 UTC 形式）返回 0 行，`since=2026-11-29T12:00:00Z` 交叉复核亦 0 行；master 首项仍 841f76d3c5（2026-11-28T11:40:37Z），release(dsh) bb64ccbbf1 仍是次项 ⇒ 口径与上轮一致，非假阴性。 2026-12-01 复算：`commits?sha=master&since=2026-11-30T18:02:16Z`（上轮 checkedAt 2026-11-30T13:02:16-05:00 的 UTC 形式）返回 0 行，`since=2026-11-30T12:00:00Z` 交叉复核亦 0 行；master 首项仍 841f76d3c5（2026-11-28T11:40:37Z）⇒ 口径与上轮一致，非假阴性。 2026-12-02 复算：`commits?sha=master&since=2026-12-01T18:04:37Z`（上轮 checkedAt 2026-12-01T13:04:37-05:00 的 UTC 形式）返回 0 行，`since=2026-12-01T12:00:00Z` 交叉复核亦 0 行；master 首项仍 841f76d3c5（2026-11-28T11:40:37Z）⇒ 口径与上轮一致，非假阴性。 2026-12-04 复算：`commits?sha=master&since=2026-12-03T18:06:16Z`（上轮 checkedAt 2026-12-03T13:06:16-05:00 的 UTC 形式）返回 0 行，`since=2026-12-03T12:00:00Z` 交叉复核亦 0 行；master 首项仍 841f76d3c5（2026-11-28T11:40:37Z）⇒ 口径与上轮一致，非假阴性。"
     },
     "hostUpgrade": {
       "from": "0.2.1-rc.2",
@@ -69,14 +69,14 @@
     "baseDir": "/home/canetwork/.dsh-0.2/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai",
     "packageCount": 366,
     "packageCountNote": "2026-12-03 复算（alpha.3 安装）：baseDir 366 个目录条目 = dsh-* 356 + 非 dsh-* 依赖 10（对比旧 rc.2 的 305 = 294 + 11，alpha.3 新增大量 dsh-* 包并移除了 dsh-experimental-agent-team）。",
-    "changedSinceBaseline": true,
+    "changedSinceBaseline": false,
     "mtimeFingerprint": {
       "sha256": "546d90c707b29ec688bcd3dd22fc2f44505564fb017f5ee4c5f02559d55ca428",
       "entries": 356,
       "command": "find <baseDir> -maxdepth 1 -name 'dsh-*' -printf '%f %T@\\n' | LC_ALL=C sort | sha256sum",
       "meaning": "整棵 dsh-* 目录 (名, 目录 mtime) 排序后的摘要。目录 mtime 只在条目增删/重命名时变化，内容变更由 tracked/resolvedTracked 的源码文件 mtime 覆盖；sha 相等 + tracked 逐项相等 ⇒ 本机包未动。",
-      "note": "2026-12-03 复算：alpha.3 安装下 356 个 dsh-*，(名,目录 mtime) 排序 sha256=546d90c7…；与旧基线 5eaa8e86…（294 项）不同是宿主升级所致，不是同一安装内的变化。`-path '*/node_modules' -prune -o -type f -newermt 2026-10-22` 命中 19972（alpha.3 文件全是 2026-12-03T12:32Z 批），全树最新 mtime 2026-12-03T12:32:42.260Z（dsh-experimental-inspector/src/worker/realms/host/values.ts）。",
-      "checkedAt": "2026-12-03T13:06:16-05:00"
+      "note": "2026-12-03 复算：alpha.3 安装下 356 个 dsh-*，(名,目录 mtime) 排序 sha256=546d90c7…；与旧基线 5eaa8e86…（294 项）不同是宿主升级所致，不是同一安装内的变化。`-path '*/node_modules' -prune -o -type f -newermt 2026-10-22` 命中 19972（alpha.3 文件全是 2026-12-03T12:32Z 批），全树最新 mtime 2026-12-03T12:32:42.260Z（dsh-experimental-inspector/src/worker/realms/host/values.ts）。 2026-12-04 复算：仍 366 条目 / dsh-* 356，`(名,目录 mtime)` 排序 sha256 仍 546d90c7…；`find ... -path '*/node_modules' -prune -o -type f -newermt 2026-12-04` 命中 0，全树最新 mtime 仍 2026-12-03T12:32:42.260Z（dsh-experimental-inspector/src/worker/realms/host/values.ts）⇒ 本机包未动。",
+      "checkedAt": "2026-12-04T13:02:17-05:00"
     },
     "mtimeMeaning": "max mtime of a source file inside the package dir, from find -path '*/node_modules' -prune -o -type f -printf %T@ | sort -rn | head -1. node_modules is pruned so zod unpacking artifacts cannot masquerade as source changes.",
     "mtimeMethodNote": "2026-11-11 起改用 pruned 采集。上一版 dsh-schedule/dsh-goal/dsh-subagent 等值来自 node_modules/zod 解包产物，本次已修正为源码 mtime；两版差异属测量方法修正，不是上游变更。",
@@ -160,32 +160,32 @@
     "message": "feat: add the dsh-superagent research prototype",
     "pushedAt": "2026-11-03T09:29:14Z",
     "changed": false,
-    "note": "2026-11-28 复查：commits?per_page=1 首项仍 8c32a9dc5d72（author 2026-10-31T12:05:39Z / committer 2026-10-31T12:06:31Z），无新提交。本地 /home/canetwork/dsh/prototype-research 为分析副本（无 .git），不作为变更信号。 2026-11-29 复查：commits?per_page=1 首项仍 8c32a9dc5d72（2026-10-31），changed=false。 2026-11-30 复查：commits?per_page=1 首项仍 8c32a9dc5d72（2026-10-31T12:05:39Z），changed=false。 2026-12-01 复查：commits?per_page=1 首项仍 8c32a9dc5d72（2026-10-31T12:05:39Z），changed=false。 2026-12-02 复查：commits?per_page=1 首项仍 8c32a9dc5d72（2026-10-31T12:05:39Z），changed=false。 2026-12-03 复查：commits?per_page=1 首项仍 8c32a9dc5d72（2026-10-31T12:05:39Z / committer 12:06:31Z），changed=false。",
-    "checkedAt": "2026-12-03T13:06:16-05:00"
+    "note": "2026-11-28 复查：commits?per_page=1 首项仍 8c32a9dc5d72（author 2026-10-31T12:05:39Z / committer 2026-10-31T12:06:31Z），无新提交。本地 /home/canetwork/dsh/prototype-research 为分析副本（无 .git），不作为变更信号。 2026-11-29 复查：commits?per_page=1 首项仍 8c32a9dc5d72（2026-10-31），changed=false。 2026-11-30 复查：commits?per_page=1 首项仍 8c32a9dc5d72（2026-10-31T12:05:39Z），changed=false。 2026-12-01 复查：commits?per_page=1 首项仍 8c32a9dc5d72（2026-10-31T12:05:39Z），changed=false。 2026-12-02 复查：commits?per_page=1 首项仍 8c32a9dc5d72（2026-10-31T12:05:39Z），changed=false。 2026-12-03 复查：commits?per_page=1 首项仍 8c32a9dc5d72（2026-10-31T12:05:39Z / committer 12:06:31Z），changed=false。 2026-12-04 复查：commits?per_page=1 首项仍 8c32a9dc5d72（author 2026-10-31T12:05:39Z / committer 12:06:31Z），changed=false。",
+    "checkedAt": "2026-12-04T13:02:17-05:00"
   },
   "lobehub": {
     "repo": "lobehub/lobehub",
     "api": "https://api.github.com/repos/lobehub/lobehub/commits?sha=canary&since=<prev commit date>&per_page=100",
-    "sha": "c18ac7f21c",
-    "commitDate": "2026-12-03T17:12:27Z",
-    "message": "🐛 fix(sdk): keep a stream abortable after request GC (#24370)",
-    "previousSha": "263ce0304a",
-    "previousCommitDate": "2026-12-02T16:56:21Z",
+    "sha": "50ef1fe51c",
+    "commitDate": "2026-12-04T17:27:37Z",
+    "message": "🐛 fix(database): reallocate task seq and identifier on agent transfer (#24454)",
+    "previousSha": "c18ac7f21c",
+    "previousCommitDate": "2026-12-03T17:12:27Z",
     "fetchFailed": false,
-    "commitCountSinceBaseline": 41,
-    "note": "2026-12-03 评估 263ce0304a（12-02T16:56:21Z）之后 41 个提交。【双口径对平】`commits?sha=canary&since=2026-12-02T16:56:21Z&per_page=100` 返回 42 行，末行为基线首项自身 ⇒ 新增 42−1=41；`compare/263ce0304a...canary` 独立复核 status=ahead / ahead_by=41 / behind_by=0 / total_commits=41，两口径相等（显式带 sha=canary；最新 c18ac7f21c 2026-12-03T17:12:27Z）。分簇相加对平 41：① UI/呈现/样式 7（ac504913bb、80f890aac3、9f6f7ce0b7、ef2d72c138、98cad2b7e8、238569c22a、56f4c26d91）→ 宿主 UI；② 设备/云端机器/CLI/桌面 6（3350434064、25b93a9bfc、5baea310fd、51008a7254、604e33e83c、171cc409d7）→ 无设备面；③ Channel/webhook 8（f21ee83438、1e8829c1e1、ba7bb88666、1034ef68a1、89dd7f3f4b、e415f32329、d7db24cab7、c6d0a091cd）→ 无 Channel 对象；④ 计费/usage 3（97e16e24ab、ea30c10568、fc41fe070d）→ 无计费面；⑤ 异构/外部 agent 3（bbf2e4f3a9、ce1f3d76c5、9031e55fa0）→ 不接外部 agent；⑥ SDK/宿主 runtime 3（c18ac7f21c、dbe8e0747f、34b862a276）→ 宿主流与运行层；⑦ 其他单点 5（c5ebb8c4cc 文档技能删除、8461916410 连接器 bigint、8fdefeb8ae CLI 配对登录、71f9d0d26c DB 测试、0f04bb2a80 设备凭据审批）→ 无对应对象（凭据项按红线只登记建议）；⑧ release/依赖/chore/merge 5（a75ad3d15c、574e1e11fa、13cb7dd683、148b3b00ab、0b4c78ebf6）→ 不裁决；⑨ 可移植 1（5b8fa079f1「agent-runtime: record the model a run called in its trace header」）→ 本轮落地 557c3bf。合计 7+6+8+3+3+3+5+5+1=41（对平）。 【下轮直接跳过】UI/样式簇、设备/云端机器簇、Channel/webhook 簇、计费/usage 簇、服务端 DB 簇、异构外部 agent 簇、SDK 宿主流簇——本插件均无对应对象（无设备面/无 Channel/无计费/无服务端 DB/不接外部 agent）。"
+    "commitCountSinceBaseline": 59,
+    "note": "2026-12-04 评估 c18ac7f21c（12-03T17:12:27Z）之后 59 个提交。【双口径对平】`commits?sha=canary&since=2026-12-03T17:12:27Z&per_page=100` 返回 60 行，末行为基线首项自身 ⇒ 新增 60−1=59；`compare/c18ac7f21c...canary` 独立复核 status=ahead / ahead_by=59 / behind_by=0 / total_commits=59，两口径相等（显式带 sha=canary；最新 50ef1fe51c 2026-12-04T17:27:37Z）。分簇相加对平 59：① UI/呈现/样式/i18n 23（f006b2a、2eb2b83、fde958c、60234cc、95a1382、cf13300、f11aabc、7ec153e、3b9fd9c、359eee5、a2ef0da、9b59a01、a197668、8fd9205、5fb2bfb、5789d1a、beb7095、e0f9b92、c526a55、fb31d5d、9864ece、cdc9cda、17a59f4）→ 宿主 UI；② 设备/云端/agent-share/推送 5（efc3fd8、5b1296c、66baff5、70f5d80、b012f83）→ 无设备/分享/推送面；③ Channel/webhook 7（be609c9、1382e80、b81e322、b93ce64、66784cf、82a6cd1、857595e）→ 无 Channel 对象；④ 连接器/MCP 2（e86a60c、d95c379）→ 不接 MCP；⑤ 凭据/计费/安全 6（fa264ba、f0de0fe、a9623d5、0a81871、a31a3b4、eacc3a2）→ 无凭据/计费面；其中 a31a3b4（日志去 API key 片段）与 eacc3a2（凭据响应 no-store）按红线只登记建议；⑥ 模型/运行时/CLI/agent 基础设施 11（208f890、d605141、4da8db9、4cdae75、b9f017e、0990e6f、a41c9e5、50ef1fe、6b7cb98、3c27b40、64eccaa）→ 宿主运行层/云端/CLI；⑦ run/steer 生命周期 2（aabfdeb join-only、a8042d0 网关结算）→ 评估后不可移植（见下）；⑧ 分析/API/其他 3（5b79288、65d433e、918ca43）→ 无对应对象。合计 23+5+7+2+6+11+2+3=59（对平）。【两项 lifecycle 候选的否决理由】aabfdeb 是 LobeHub steer-queue 的 `joinOnly` 语义（消息只加入在飞 run，run 不读则退回队列、不另起 turn），本插件 sa_say 只有 steer/queue 两种显式模式，没有「只加入」的第三态与队列所有权模型，照搬会改掉续聊语义；a8042d0 是客户端 socket 丢终结帧后 60s 静默复核 + 服务端终端推送重试，本插件 runner 已是事件优先（api-session/status）+ 轮询兜底 + runTimeoutMs abort，同构性不足。【下轮直接跳过】UI/样式簇、设备/云端/分享/推送簇、Channel/webhook 簇、连接器/MCP 簇、凭据/计费簇、模型运行时/CLI 簇、分析/API 簇——本插件无对应对象；release/chore/merge 不裁决。"
   },
   "web": {
-    "lastQuery": "DeepSeek Harness super agent 0.2.3 alpha.3 | dsh plugin super agent DeepSeek 官方 更新 | DeepSeek Harness dsh 更新 2026年12月",
-    "lastResultNote": "2026-12-03 检索：官方无新公告；知乎 11-23 文章确认 alpha.3 的发布内容（办公全家桶/飞书QQ派活，均宿主层）；dsh-ai.com 12-03 日报明确写「过去24小时官方仓库无新提交」，与本轮 GitHub API 0 行读数互相印证；插件生态新增若干第三方挂件/PPT/笔记/审批/DB 插件（只登记，不与本插件同域，不移植）。本轮可移植项来自 LobeHub #24344。",
-    "checkedAt": "2026-12-03T13:06:16-05:00"
+    "lastQuery": "DeepSeek Harness super agent 2026年12月 | dsh super agent 官方 更新 | DeepSeek Harness 0.2.3 alpha",
+    "lastResultNote": "2026-12-04 检索：无新的官方 super agent 公告；腾讯云 12-04 文章只是对 10-31 原型的解读，dsh-ai.com 12-04 日报写明「官方这天没有新提交」并记社区讨论 #14864 担忧项目近一周停更（未见官方确认），与本轮 GitHub 0 行读数互相印证；插件生态热榜为第三方插件（re、免费模型、desktop、purge），不与本插件同域，不移植。",
+    "checkedAt": "2026-12-04T13:02:17-05:00"
   },
   "testBaseline": {
-    "unit": "58/58 pass",
+    "unit": "61/61 pass",
     "smoke": "SMOKE OK: 9 tools, 8 routes, scheduler fired & failed gracefully",
     "allGreen": true,
-    "note": "本轮有代码改动（run 模型溯源），在 /tmp 副本以 alpha.3 的 node_modules 跑：cp -r 仓库 → rm -rf .git → ln -sfn <dsh install>/node_modules；仓库目录内不建 node_modules（跑完确认 git status 干净）。unit 58/58（55→58，+3：override 被接受→modelApplied=true；override 被拒绝→false 且 run 仍完成；无请求→null 且不调用 selectModel）；smoke 输出不变（工具数/路由数不变）。宿主升级后的兼容性另经运行时核验（见 dsh.hostUpgrade.compatibility）。",
-    "checkedAt": "2026-12-03T13:06:16-05:00"
+    "note": "本轮无代码改动（仅基线文档），在 /tmp 副本以 alpha.3 的 node_modules 跑：cp -r 仓库 → rm -rf .git → ln -sfn <dsh install>/node_modules；仓库目录内不建 node_modules（本轮结束时仓库里已存在的 node_modules 符号链接来自其他会话，未纳入 git）。unit 61/61（含另一会话 2b58c24 新增的 fallbackModel 覆盖），smoke 输出不变（9 tools / 8 routes）。",
+    "checkedAt": "2026-12-04T13:02:17-05:00"
   },
   "processed": [
     {
@@ -593,6 +593,27 @@
       "title": "run 行记录模型溯源：modelRequested（run 覆盖→agent 默认→插件默认，空=宿主默认）+ modelApplied（true/false/null）；面板运行记录显示，selectModel 失败时不再像已生效",
       "action": "implemented（3 条单测覆盖接受/拒绝/无请求；55→58 全绿）",
       "commit": "557c3bf"
+    },
+    {
+      "date": "2026-12-04",
+      "id": "upstream-recheck-1204",
+      "title": "复查上游：仍 dsh-v0.2.3-alpha.3（连续第 6 个自然日无新发布/提交），npm dist-tags 与 registry time 未变，官方包 366/356 指纹 546d90c7… 未变，原型 repo 仍 8c32a9dc5d72",
+      "action": "no-action（只更新基线）",
+      "commit": null
+    },
+    {
+      "date": "2026-12-04",
+      "id": "lobehub-review-59",
+      "title": "评估 LobeHub c18ac7f21c 之后 59 个提交（双口径 59=59；23+5+7+2+6+11+2+3），无可移植项（aabfdeb/a8042d0 两个 lifecycle 候选逐条否决）",
+      "action": "no-action（逐簇判定与下轮跳过清单记入 lobehub.note）",
+      "commit": null
+    },
+    {
+      "date": "2026-12-04",
+      "id": "repo-sync-fallback-model",
+      "title": "追平仓库状态：另一会话 2026-12-04T08:08Z 已提交并推送 2b58c24（fallbackModel：瞬时失败重放或 done_no_artifact 前切备用模型，61 单测），state 的 repo.head 从 557c3bf 更新为 2b58c24",
+      "action": "baseline-sync（非本轮实现，未改代码）",
+      "commit": "2b58c24"
     }
   ]
 }

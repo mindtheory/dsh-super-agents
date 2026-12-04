@@ -1775,3 +1775,72 @@ Channel/webhook 8、计费/usage 3、异构/外部 agent 3、SDK/宿主 runtime 
   `return true`（正常路径不可达）；`package.json` 的 `repository.url`（crazyasp）与实际 remote（mindtheory）不一致；
   `sa_schedule pause/resume` 仍只有工具面。
 - 提交：`557c3bf`（实现）+ 本 chore（基线 state/log），随后 `git push`（本轮网络多次失败，失败则保留本地提交并在交付物注明）。
+
+## 2026-12-04 · 上游连续第 6 日冻结；LobeHub 59 提交无同构对象（无代码改动）
+
+as_of 2026-12-04T13:02:17-05:00 (America/New_York)。结论：**无更新**——上游六路读数与基线逐项相同，
+LobeHub 59 个新提交按簇评估后没有可移植项，本轮不实现功能，只更新基线并追平仓库 head。
+
+### 一、上游 DSH 读数（六路，与 12-03 逐项相同）
+
+① `releases?per_page=3` 首项仍 `dsh-v0.2.3-alpha.3`（published 2026-11-28T12:36:49Z），次/三项 alpha.2、alpha.1 未变；
+② `dist-tags` latest=next=`0.2.2-rc.5`、alpha=`0.2.3-alpha.3`（与基线同）；③ registry `time` 逐项与
+`time.modified`（2026-11-28T12:35:25.945Z）完全一致 ⇒ 非新发布、非 promote；④ `commits?sha=master&since=`
+用上轮 `checkedAt` 的 UTC（12-03T18:06:16Z）与更早整点（12-03T12:00:00Z）**双 since 交叉复核均 0 行**，master 首项
+仍 `841f76d3c5`（2026-11-28T11:40:37Z）；⑤ 本机 `dsh --version` 与 install package.json 均 `0.2.3-alpha.3`，
+Node v24.23.0（与基线同）；⑥ 原型 repo 仍 `8c32a9dc5d72`。
+
+官方包完整性另算：`@deepseek-ai` 下 366 条目 / `dsh-*` 356，`(名, 目录 mtime)` 排序 sha256 仍
+`546d90c7…`；`find ... -path '*/node_modules' -prune -o -type f -newermt 2026-12-04` 命中 **0**，全树最新
+mtime 仍 2026-12-03T12:32:42.260Z ⇒ 本机包未动（上轮宿主原地升级后首日稳定）。
+
+第三方旁证：dsh-ai.com 12-04 日报写「官方这天没有新提交」，并记录社区讨论 #14864 担忧项目近一周停更
+（未见官方确认）——与本轮 API 0 行读数一致，不是单点假阴性。Web 检索无新的官方 super agent 公告；
+腾讯云 12-04 文章只是对 10-31 原型的解读，插件热榜均为第三方插件，不同域。
+
+### 二、仓库状态追平：另一会话已推送 `2b58c24`
+
+本轮开始前工作区 HEAD 已是 `2b58c24 feat: fallback model on transient failure or no-artifact settlement`
+（另一会话 2026-12-04T08:08Z 提交，`origin/main` 已同步，`git status` 干净）。内容：新增配置
+`fallbackModel`（`provider/model`，空=关闭），瞬时失败重放与 `done_no_artifact` 收口前各切一次备用模型，
+切换持久化在 run 行；61 条单测。这不是上游能力，也不是本轮实现，但 state 的 `repo.head` 需从 `557c3bf`
+追平，避免下轮把已有功能误当"新改动"。本轮未改任何代码。
+
+### 三、LobeHub 59 个提交（双口径对平 59=59）
+
+`commits?sha=canary&since=2026-12-03T17:12:27Z&per_page=100` 返回 60 行，末行是基线首项自身 ⇒ 60−1=59；
+`compare/c18ac7f21c...canary` 复核 `status=ahead / ahead_by=59 / behind_by=0 / total_commits=59`，两口径相等
+（显式带 `sha=canary`；最新 `50ef1fe51c` 2026-12-04T17:27:37Z）。分簇相加对平 59：UI/呈现/样式/i18n 23、
+设备/云端/agent-share/推送 5、Channel/webhook 7、连接器/MCP 2、凭据/计费/安全 6、模型/运行时/CLI/agent 基础设施 11、
+run/steer 生命周期 2、分析/API/其他 3 = 59。
+
+最接近本插件域的两项逐条否决：
+
+- `aabfdeb543 feat(steer-queue): join-only follow-ups never start a turn after their run`：LobeHub 的
+  `joinOnly` 是第三态——消息只加入在飞 run，run 没读就退回给入队者、不另起 turn，靠队列所有权 + 租约防误投。
+  本插件 `sa_say` 只有 `steer`（运行中注入）与 `queue`（结束后新一轮）两种显式语义，没有"只加入"需求，
+  照搬会改掉续聊语义并引入 lease/ownership 模型，超出单轮 ≤300 行。
+- `a8042d0510 fix(gateway): settle a run whose terminal frame never reaches an open socket`：客户端订阅 60s
+  无事件后做服务端静默复核，服务端终端推送等待 inflight 槽并重试。本插件 runner 已是事件优先
+  （`api-session/status`）+ `pollIntervalMs` 轮询兜底 + `runTimeoutMs` abort，且结算写失败已有守卫，
+  同构性不足，不重复造。
+
+安全类只登记不实现：`a31a3b4235`（OpenAPI 日志去 API key 片段）、`eacc3a247c`（凭据响应 `Cache-Control: no-store`）
+属服务端安全面，按红线只写建议。
+
+### 四、测试（/tmp 副本）
+
+本轮无代码改动，仍按标准流程确认基线：`cp -r` 到 `/tmp/sa-test-*` → `rm -rf .git` →
+`ln -sfn <alpha.3 install>/node_modules` → `node --test test/unit.test.js` = **61/61 pass**；
+`node test/smoke.test.mjs` = **`SMOKE OK: 9 tools, 8 routes, scheduler fired & failed gracefully`**。
+仓库里已存在的 `node_modules` 符号链接来自另一会话（`.gitignore` 已忽略），本轮未创建、未改动它。
+
+### 五、下轮直接跳过 / 待人工
+
+- **下轮直接跳过**：LobeHub 的 UI/样式簇、设备/云端/分享/推送簇、Channel/webhook 簇、连接器/MCP 簇、
+  凭据/计费簇、模型运行时/CLI 簇、分析/API 簇——本插件无对应对象；release/chore/merge 不裁决。
+- **只登记不实现（安全面）**：上述两项日志/缓存头安全提交需评估本插件路由是否也可能泄漏，按红线不自动改。
+- **仍待 LIVE 确认**：alpha.3 下 client half 的面板渲染（当前无已连接 Harness 页面）。
+- **上游观察**：alpha.3 后连续 6 个自然日无新提交，社区已有"近一周停更"讨论（#14864，未见官方确认）；
+  下轮仍以 releases + registry time + master 增量三路口径为准，不以社区猜测替代读数。
+- 提交：本轮只有基线 chore（`docs/watch/state.json` + `docs/watch/log.md`），随后 `git push`。

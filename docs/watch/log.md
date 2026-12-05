@@ -1844,3 +1844,92 @@ run/steer 生命周期 2、分析/API/其他 3 = 59。
 - **上游观察**：alpha.3 后连续 6 个自然日无新提交，社区已有"近一周停更"讨论（#14864，未见官方确认）；
   下轮仍以 releases + registry time + master 增量三路口径为准，不以社区猜测替代读数。
 - 提交：本轮只有基线 chore（`docs/watch/state.json` + `docs/watch/log.md`），随后 `git push`。
+
+## 2026-12-05 · 八天冻结后上游发布 0.2.3-alpha.4；移植「结算原因」诊断（41a16b4）
+
+### 一、上游 DSH 读数（六路，本轮首次打破连续 8 个自然日的冻结）
+
+- **releases**：首项 `dsh-v0.2.3-alpha.4`（published **2026-12-05T14:16:33Z**，name `v0.2.3-alpha.4`），次项
+  `dsh-v0.2.3-alpha.3`（11-28T12:36:49Z），三项 alpha.2（11-22T11:00:39Z）。
+- **npm**：`dist-tags` latest=`0.2.2-rc.5`、next=`0.2.2-rc.5`（两者未变）、**alpha=`0.2.3-alpha.4`**；
+  registry `time` 新增 `0.2.3-alpha.4=2026-12-05T14:21:08.798Z`，`time.modified=2026-12-05T14:21:08.990Z`
+  （基线是 11-28T12:35:25.945Z）⇒ 这是**真新发布**，不是 dist-tag promote。
+- **master 增量**：`commits?sha=master&since=2026-12-04T18:02:17Z`（上轮 checkedAt 的 UTC 形式）= **11 行**；
+  同窗口 `since=2026-12-04T12:00:00Z` = 14 行，其中 3 行（47c176fa、8204d48a、c3b4cd86）落在 12:00–18:02 之间，
+  **14−3=11 对平**。graph 口径交叉：`compare/47c176fa3d...master` ahead_by=**13** = 11 + 2 个 author date 更早
+  （12-04 06:54 / 08:56）但合并晚于窗口基点的 forge 提交——差异可解释，不是假阴性。`compare/841f76d3c5...master`
+  ahead_by=737 是「alpha.3 之后全部批次」的另一口径，**不与日期增量对平**，只作趋势参考。
+- **本机宿主未升级**：`dsh --version` 与 install `package.json` 仍是 `0.2.3-alpha.3`，Node v24.23.0；
+  包指纹 `546d90c7…`（356 个 `dsh-*`，366 条目）未变，`find -newermt 2026-12-04` 命中 **0** 条。
+  上游发布了 ≠ 本机升级了；升级宿主属人工决策（红线：不改 DSH 安装目录），本轮只登记。
+- **原型 repo**：仍 `8c32a9dc5d72`（2026-10-31T12:05:39Z），无变化。
+
+alpha.4 的本轮要点（与本插件相关面）：新增 **Environment 插件**（实验性，SSH 远端执行）与**会话续跑插件**
+（实验性）；兼容/破坏面包括 **dsh-session 拆 SessionStore/SessionData 并弃用 `Session.create`**、
+**`ctx.emit()` 改为执行全部监听器后聚合 `AggregateError`**、工具定义新增可选 `environment` 声明、
+Cordis 4.2.0-alpha.3、pi-ai 1.8.0、新增 `dsh-upgrade-plugin` 技能。
+
+### 二、可移植性裁决
+
+**落地一项（同域修复）**：alpha.4 的「本地子智能体结算通知原本没有诊断」（上游 `3dfc4d53e5`，CHANGELOG
+「结算通知现在会包含错误码、HTTP 状态或用户停止说明」）。本插件的 run 结算行就是它的等价物，但当时：
+失败只落一句截断的消息、prompt 阶段的包装**丢掉了 provider 自己的错误码**、取消行**根本没有码**
+（"被停" 与 "失败" 只能靠比对文案区分）、抛出的非 Error 原因会变成 `[object Object]`。
+按上游同一条规则移植（`describeError` / `failurePatch` 作为唯一读取点）：
+`errorCode` = 阶段码（`ERR_RUN_*`），`errorCause` = provider/宿主自己的码，`httpStatus` 只认 4xx/5xx
+（ETIMEDOUT 在 Linux 是 errno 110，落进 1xx 区间，**不能**当状态码），取不到就明说没有错误消息；
+取消落 `ERR_RUN_CANCELLED`。
+
+**登记但不实现（deferred）**：alpha.4 的会话续跑插件。本插件已有诚实的 `interrupted`
+（`ERR_RUN_HOST_RESTART` / `ERR_RUN_SESSION_LOST`）且启动清扫只重放 `queued`；自动续跑会重放已经产生
+外部副作用的 run，上游自己也是可选 bundle + 显式确认，属需要人决策的语义变更，不在单轮 ≤300 行内擅自改。
+若日后要做，做成显式 `sa_run resume` 且默认关闭。
+
+**只登记（待宿主升级核验）**：`Session.create` 弃用（本插件 `sc.create({cwd})` 正踩其上）、
+`ctx.emit()` AggregateError（本插件只 `ctx.on`，理论上不受影响）、工具 `environment` 声明（本地工具无需声明）。
+
+**Web 检索**：无新的官方 super agent 公告（腾讯云 12-04 文章仍是对 10-31 原型的解读）；检索到
+`aowind/dsh-super-agent`、`OmegaLab2026/dsh-superagent`、`pingkai-loop/loop-dsh` 等第三方同类插件，
+属他者实现，不移植，也不作为需求来源。
+
+### 三、LobeHub 43 个提交（双口径对平 43=43）
+
+`commits?sha=canary&since=2026-12-04T17:27:37Z&per_page=100` 返回 44 行，末行是基线首项自身 ⇒ 44−1=**43**；
+`compare/50ef1fe51c...canary` 复核 `status=ahead / ahead_by=43 / behind_by=0 / total_commits=43`，两口径相等
+（显式带 `sha=canary`；最新 `87d7a63e62` 2026-12-05T17:58:32Z）。分簇相加对平 43：UI/呈现/样式/i18n/home/通知 11、
+CLI/媒体/emoji/项目/头像 9、模型/运行时/image/canvas/部署 8、设备/推送/账号池/异体 5、Channel/DB/连接器/MCP 3、
+服务端/auth/审核 2、成员/工作区 1、run/task 生命周期 3、goal 域 1 = 43。
+
+run/task 三项候选逐条否决：`ba514b5`（run 自己发起的 task cancel 延后到 run 结束）——本插件工具层拿不到
+调用方会话身份，无法判定「这一枪是不是自己开的」，照搬等于引入不受信的自指判断；`2bcabcc`（被放弃的操作记
+`OperationInactivityTimeout`）——本插件超时是硬截止 `runTimeoutMs`，没有 inactivity 判据，硬套属伪造成因；
+`af3628f`（投递完成不打断在飞 run）——`sa_say` 的 `queue` 模式本就不打断，同构性不足。`1061a50`（goal 区分
+用户原始输入与 AI 起草的需求）——本插件 agent 的 `systemRole` 由人写，没有 AI 起草态，无对应对象。
+
+### 四、实现（提交 `41a16b4`）
+
+- `describeError(err)`：单一读取点——message 只取已知字符串字段（含 `AggregateError.errors` 的成因），
+  `code`、`originCode`（阶段之外的真码）、`httpStatus`（4xx/5xx）。
+- `failurePatch(err, fallbackCode)`：派生结算行字段——`error`、`errorCode`（`ERR_RUN_*` 阶段码）、
+  `errorCause`（provider 码）、`httpStatus`；缺什么就**不写**什么，不编造 0。
+- prompt 失败包装时**保留** provider 码与 HTTP 状态；`cancelled`（运行中取消 / 排队取消）落
+  `ERR_RUN_CANCELLED`；`isTransientError` 也读同一份规范化消息。
+- README 与 `docs/001-domain.md` 同步（状态表 `cancelled` 行补码，并写明三个字段的语义与理由）。
+
+### 五、测试（/tmp 副本）
+
+`cp -r` 仓库到 `/tmp/sa-test-*` → `rm -rf .git .sa-results node_modules` →
+`ln -sfn <alpha.3 install>/node_modules` → `node --test test/unit.test.js` = **66/66 pass**（+5：诊断三态与非法
+status、非 Error 原因不再 `[object Object]`、阶段码/原因码分离、失败行保留 provider 码与状态、取消行码）；
+`node test/smoke.test.mjs` = **`SMOKE OK: 9 tools, 8 routes, scheduler fired & failed gracefully`**。
+仓库目录内不建 `node_modules`（已存在的符号链接来自其他会话，`.gitignore` 已忽略，本轮未动）。
+
+### 六、下轮直接跳过 / 待人工
+
+- **下轮直接跳过**：LobeHub 的 UI/样式簇、CLI/媒体簇、模型运行时/canvas/部署簇、设备/推送/账号池簇、
+  Channel/DB/MCP 簇、服务端/auth/审核簇、成员/工作区簇、goal 簇——本插件无对应对象；release/chore/merge 不裁决。
+- **待人工**：宿主是否升级到 `0.2.3-alpha.4`（npm alpha 标签已就绪）。升级后必须先核验
+  `sessionController.create` 是否仍可用（`Session.create` 已弃用）、`ctx.on("api-session/status")` 事件是否照旧——
+  这两项本轮无法在 alpha.3 上验证。
+- **仍待 LIVE 确认**：client half 面板渲染（当前无已连接 Harness 页面）。
+- 提交：功能 `41a16b4` + 本轮基线 chore（`state.json` / `log.md`），随后 `git push`。

@@ -13,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { __internals } from "../index.js";
 
-const { parseCron, cronMatches, minuteKey, nextCronOccurrence, zonedParts, isValidTz, key, RUN_STATUSES, RUN_HISTORY_LIMIT, LIVE_RUN_STATUSES, listRuns, trimRuns, agentDeleteImpact, nextFireAt, scheduleState, scheduleOverview, SCHEDULE_GROUPS, OBSERVATION_MAX_BYTES, observationRefusal, composeObservationTaskText, makeLedger, makeHealth, appendPlaybook, readPlaybook, buildTaskPrompt, TOOL_SURFACE, renderToolSurface, isTransientError, retryDelay, makeRunner, makeIdleWatcher, makeScheduler, sayMode, sayRequest, isSteerUnavailable, deliverSay } = __internals;
+const { parseCron, cronMatches, minuteKey, nextCronOccurrence, zonedParts, isValidTz, key, RUN_STATUSES, RUN_HISTORY_LIMIT, LIVE_RUN_STATUSES, listRuns, trimRuns, agentDeleteImpact, nextFireAt, scheduleState, scheduleOverview, SCHEDULE_GROUPS, OBSERVATION_MAX_BYTES, observationRefusal, composeObservationTaskText, makeLedger, makeHealth, appendPlaybook, readPlaybook, buildTaskPrompt, TOOL_SURFACE, renderToolSurface, isTransientError, retryDelay, describeError, failurePatch, makeRunner, makeIdleWatcher, makeScheduler, sayMode, sayRequest, isSteerUnavailable, deliverSay } = __internals;
 
 test("key: deterministic id (equal inputs -> equal id)", () => {
   assert.equal(key("run", "s-1", "2026-11-10T02:00"), key("run", "s-1", "2026-11-10T02:00"));
@@ -191,6 +191,57 @@ test("retry policy: exponential backoff with 60s cap", () => {
   assert.equal(retryDelay(4, 2000), 8000);
   assert.equal(retryDelay(10, 2000), 60000);
   assert.equal(retryDelay(2, 0), 2000); // invalid base falls back
+});
+
+test("settlement reason: an error is reported by code and HTTP status", () => {
+  const err = Object.assign(new Error("raw provider body"), { code: "RATE_LIMIT", status: 429 });
+  assert.deepEqual(describeError(err), {
+    message: "raw provider body",
+    code: "RATE_LIMIT",
+    originCode: "RATE_LIMIT",
+    httpStatus: 429,
+  });
+  // hosts spell it differently (`statusCode`, a response object); both count.
+  assert.equal(describeError(Object.assign(new Error("x"), { statusCode: 503 })).httpStatus, 503);
+  assert.equal(describeError(Object.assign(new Error("x"), { response: { status: 502 } })).httpStatus, 502);
+  // a non-HTTP number is not turned into a plausible-looking status
+  assert.equal(describeError(Object.assign(new Error("ETIMEDOUT"), { code: "ETIMEDOUT" })).httpStatus, null);
+  assert.equal(describeError(Object.assign(new Error("x"), { status: 110 })).httpStatus, null);
+});
+
+test("settlement reason: a non-Error thrown value never reads as [object Object]", () => {
+  // a rejected plain reason used to stringify to "[object Object]", so the row
+  // said a run failed without saying anything about why.
+  const d = describeError({ code: "CONTENT_FILTER" });
+  assert.equal(d.message, "");
+  assert.equal(d.code, "CONTENT_FILTER");
+  assert.ok(!String(d.message).includes("[object Object]"));
+  // a string reason is the message; an AggregateError keeps its causes
+  assert.equal(describeError("prompt aborted").message, "prompt aborted");
+  const agg = new Error("aggregate");
+  agg.errors = [new Error("first cause"), new Error("second cause")];
+  assert.equal(describeError(agg).message, "aggregate");
+  assert.equal(describeError({ errors: [new Error("a"), { message: "b" }] }).message, "a; b");
+});
+
+test("settlement reason: failurePatch separates the stage code from the provider code", () => {
+  const wrapped = Object.assign(new Error("prompt failed: raw body"), { code: "ERR_RUN_PROMPT", originCode: "RATE_LIMIT", httpStatus: 429 });
+  assert.deepEqual(failurePatch(wrapped, "ERR_RUN_FAILED"), {
+    error: "prompt failed: raw body",
+    errorCode: "ERR_RUN_PROMPT",
+    errorCause: "RATE_LIMIT",
+    httpStatus: 429,
+  });
+  // an unknown provider code is a cause, not a stage: it must not masquerade as
+  // an ERR_RUN_* settlement code
+  assert.deepEqual(failurePatch(Object.assign(new Error("denied"), { code: "EACCES" }), "ERR_RUN_FAILED"), {
+    error: "denied",
+    errorCode: "ERR_RUN_FAILED",
+    errorCause: "EACCES",
+  });
+  // message-less failures still say something usable instead of being empty
+  assert.match(failurePatch({ code: "X" }, "ERR_RUN_FAILED").error, /code: X/);
+  assert.equal(failurePatch(null, "ERR_RUN_FAILED").error, "failed without an error message");
 });
 
 test("idle watcher: host running-state event settles a wait as idle", async () => {
@@ -470,6 +521,46 @@ test("runner: deterministic failures do not retry", async () => {
   assert.equal(row.errorCode, "ERR_RUN_PROMPT");
 });
 
+test("runner: a failed run keeps the provider code and HTTP status behind the stage code", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-test-"));
+  const sc = {
+    create: async () => ({ sessionId: "s-1" }),
+    prompt: async () => {
+      // a 400-class rejection: deterministic (no retry), and the reason the run
+      // died is only visible if the settlement row carries it.
+      throw Object.assign(new Error("request rejected"), { code: "CONTENT_FILTER", status: 400 });
+    },
+    list: async () => ({ items: [{ sessionId: "s-1", running: false }] }),
+    cancel: () => {},
+  };
+  const { ledger, agent, runner } = makeTestRunner(dir, sc);
+  const run = runner.makeRun(agent, { taskText: "x" });
+  runner.enqueue(run);
+  const row = await waitForStatus(ledger, run.id, ["failed"]);
+  assert.equal(row.status, "failed");
+  assert.equal(row.errorCode, "ERR_RUN_PROMPT", "the stage stays a plugin code");
+  assert.equal(row.errorCause, "CONTENT_FILTER", "the provider's own code is not lost");
+  assert.equal(row.httpStatus, 400);
+  assert.match(row.error, /prompt failed: request rejected/);
+});
+
+test("runner: a failure thrown as a non-Error reason settles with readable text", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-test-"));
+  const sc = {
+    create: async () => ({ sessionId: "s-1" }),
+    prompt: async () => { throw { code: "TOOL_CALL_ABORTED" }; },
+    list: async () => ({ items: [{ sessionId: "s-1", running: false }] }),
+    cancel: () => {},
+  };
+  const { ledger, agent, runner } = makeTestRunner(dir, sc);
+  const run = runner.makeRun(agent, { taskText: "x" });
+  runner.enqueue(run);
+  const row = await waitForStatus(ledger, run.id, ["failed"]);
+  assert.ok(!row.error.includes("[object Object]"), `row.error was ${row.error}`);
+  assert.equal(row.errorCause, "TOOL_CALL_ABORTED");
+  assert.equal(row.errorCode, "ERR_RUN_PROMPT");
+});
+
 test("runner: missing sessionController fails immediately with a clear code", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-test-"));
   const { ledger, agent, runner } = makeTestRunner(dir, undefined);
@@ -606,6 +697,7 @@ test("runner: cancel a queued run settles it without dispatching", async () => {
   const row = await waitForStatus(ledger, queued.id, ["cancelled"]);
   assert.equal(row.status, "cancelled");
   assert.match(row.error, /cancelled before the session started/);
+  assert.equal(row.errorCode, "ERR_RUN_CANCELLED", "a stop is a settlement, not an unexplained fault");
   await waitForStatus(ledger, blocker.id, ["timeout"]);
   assert.equal(promptCalls, 1); // the cancelled run never reached the host
 });
@@ -630,6 +722,7 @@ test("runner: cancel a running run cancels its session and settles as cancelled"
   const row = await waitForStatus(ledger, run.id, ["cancelled"]);
   assert.equal(row.status, "cancelled");
   assert.equal(row.error, "cancelled by operator");
+  assert.equal(row.errorCode, "ERR_RUN_CANCELLED");
   assert.deepEqual(cancelledSessions, ["s-9"]);
 });
 

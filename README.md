@@ -71,7 +71,11 @@ are retried on the **same run row** with exponential backoff, so `attempts` stay
 and a host restart during backoff cannot exceed the cap. Deterministic failures (bad agent,
 missing `sessionController`, `4xx`) fail immediately with an `errorCode`
 (`ERR_RUN_SESSION_CONTROLLER` / `ERR_RUN_AGENT_MISSING` / `ERR_RUN_AGENT_DISABLED` /
-`ERR_RUN_PROMPT` / `ERR_RUN_TRANSIENT` / `ERR_RUN_TIMEOUT`).
+`ERR_RUN_PROMPT` / `ERR_RUN_TRANSIENT` / `ERR_RUN_TIMEOUT` / `ERR_RUN_CANCELLED`).
+That code names the stage; when the failure came from a provider, the row also keeps
+the provider's own code (`errorCause`) and its HTTP status (`httpStatus`), so "why"
+needs no prose parsing. A thrown non-Error reason settles with readable text instead
+of `[object Object]` (same rule dsh 0.2.3-alpha.4 applied to subagent settlement).
 
 The startup sweep replays `queued` rows, except when their agent was deleted or switched
 off while the host was down: those are settled as `failed` with

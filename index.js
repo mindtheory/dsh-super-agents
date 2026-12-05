@@ -455,7 +455,7 @@ const TRANSIENT_PATTERNS = [
 ];
 
 function isTransientError(err) {
-  const message = String((err && (err.message || err)) || "");
+  const message = describeError(err).message;
   return message ? TRANSIENT_PATTERNS.some((re) => re.test(message)) : false;
 }
 
@@ -464,6 +464,62 @@ function retryDelay(attempt, baseDelayMs) {
   const base = Math.max(1, Number(baseDelayMs) || 2000);
   const exponent = Math.max(0, Number(attempt) - 2);
   return Math.min(base * 2 ** exponent, 60000);
+}
+
+// A settled run row IS the settlement notice its reader gets after the fact:
+// "failed" with no code sends the reader guessing, and a thrown non-Error reason
+// used to stringify as "[object Object]", which says nothing. dsh 0.2.3-alpha.4
+// closed the same hole for subagents (3dfc4d53e5: report an error by code and
+// HTTP status, and name a stop the user asked for as a stop), so this is the one
+// reader of a thrown value's shape — every catch site then agrees on "why".
+function describeError(err) {
+  if (err == null) return { message: "", code: "", originCode: "", httpStatus: null };
+  const text = (v) => (typeof v === "string" && v.trim() ? v.trim() : "");
+  let message = text(err.message);
+  if (!message) message = text(err);
+  if (!message && Array.isArray(err.errors)) {
+    // AggregateError (the host now throws one from `ctx.emit`) carries the real
+    // causes one level down; without this the whole run reads as message-less.
+    message = err.errors.map((e) => text(e && e.message) || text(e)).filter(Boolean).join("; ");
+  }
+  if (!message) message = text(err.error) || text(err.reason);
+  const code = text(err.code) || text(err.errorCode);
+  // `originCode` is the provider's own code when the stage differs from it:
+  // "prompt failed" (ERR_RUN_PROMPT) plus "RATE_LIMIT" together say what happened.
+  const originCode =
+    text(err.originCode) ||
+    text(err.origin && err.origin.code) ||
+    text(err.cause && err.cause.code) ||
+    (/^ERR_RUN_/.test(code) ? "" : code);
+  let httpStatus = null;
+  for (const v of [err.status, err.statusCode, err.httpStatus, err.response && err.response.status]) {
+    const n = Number(v);
+    // A run settles as failed, so only a 4xx/5xx can be its HTTP status; a bare
+    // errno must not pass for one — ETIMEDOUT is 110 on Linux, which looks like a
+    // plausible status and would be a plausible-looking lie.
+    if (typeof v !== "boolean" && v !== "" && v != null && Number.isFinite(n) && n >= 400 && n <= 599) {
+      httpStatus = n;
+      break;
+    }
+  }
+  return { message, code, originCode, httpStatus };
+}
+
+// The row fields a failed run settles with: stage code (ERR_RUN_*) plus the
+// provider code and HTTP status behind it when there were any, so `sa_runs` /
+// `sa_run_result` answer "why" without parsing prose. Committed progress is never
+// invented here: a missing status stays missing instead of defaulting to 0.
+function failurePatch(err, fallbackCode) {
+  const d = describeError(err);
+  const stage = /^ERR_RUN_/.test(d.code) ? d.code : fallbackCode;
+  const cause = d.originCode && d.originCode !== stage ? d.originCode : "";
+  const patch = {
+    error: (d.message || (cause ? `failed without an error message (code: ${cause})` : "failed without an error message")).slice(0, 400),
+    errorCode: stage,
+  };
+  if (cause) patch.errorCause = cause;
+  if (d.httpStatus !== null) patch.httpStatus = d.httpStatus;
+  return patch;
 }
 
 // ---------------------------------------------------------------------------
@@ -871,6 +927,10 @@ function makeRunner(ctx, config, ledger, state, health) {
       status: "cancelled",
       endedAt: new Date().toISOString(),
       error: "cancelled by operator",
+      // A stop is a settlement, not a fault: it gets its own code so a reader
+      // (or a later sweep) never has to tell "operator stopped it" from
+      // "it failed" by matching the prose above.
+      errorCode: "ERR_RUN_CANCELLED",
     });
     if (!written.ok) {
       // the cancellation is real for this process (the abort already happened);
@@ -913,6 +973,7 @@ function makeRunner(ctx, config, ledger, state, health) {
       status: "cancelled",
       endedAt: new Date().toISOString(),
       error: "cancelled before the session started",
+      errorCode: "ERR_RUN_CANCELLED",
     });
     if (!written.ok) {
       if (dropped) queue.splice(Math.max(0, idx), 0, dropped);
@@ -932,9 +993,9 @@ function makeRunner(ctx, config, ledger, state, health) {
           // session): cancellation wins over the failure it induced.
           const flight = inFlight.get(run.id);
           if (flight && flight.cancelled) { settleCancelled(run.id); return; }
-          const message = String((err && err.message) || err).slice(0, 400);
           const attempt = run.attempts || 1;
           const transient = isTransientError(err);
+          const message = describeError(err).message.slice(0, 400) || "no message";
           // transient failure with attempts left: back off and replay the *same*
           // run row (attempts persisted, so replay-after-restart stays bounded).
           if (transient && attempt < retryMaxAttempts) {
@@ -958,14 +1019,17 @@ function makeRunner(ctx, config, ledger, state, health) {
           }
           consecutiveFailures += 1;
           reportRunnerHealth();
+          const failed = failurePatch(err, "ERR_RUN_FAILED");
+          // the retry wrapper reports the stage it retried at, but keeps the
+          // provider code/status the failure actually carried.
+          if (transient) failed.errorCode = "ERR_RUN_TRANSIENT";
           patchRun(run.id, {
+            ...failed,
             status: "failed",
             attempts: attempt,
             endedAt: new Date().toISOString(),
-            error: message,
-            errorCode: transient ? "ERR_RUN_TRANSIENT" : (err && err.code ? err.code : "ERR_RUN_FAILED"),
           });
-          log(run.id, `failed: ${message}`);
+          log(run.id, `failed: ${failed.error} (${failed.errorCode}${failed.httpStatus ? ` HTTP ${failed.httpStatus}` : ""})`);
         })
         .then(() => {
           // completion hook (reflection -> playbook append)
@@ -1050,7 +1114,7 @@ function makeRunner(ctx, config, ledger, state, health) {
           modelApplied = true;
           log(run.id, `model ${modelStr}`);
         } catch (err) {
-          log(run.id, `selectModel failed (keep default): ${String((err && err.message) || err).slice(0, 200)}`);
+          log(run.id, `selectModel failed (keep default): ${describeError(err).message.slice(0, 200) || "no message"}`);
         }
       }
     }
@@ -1070,9 +1134,14 @@ function makeRunner(ctx, config, ledger, state, health) {
       log(run.id, "prompt accepted");
     } catch (err) {
       clearTimeout(timer);
-      const message = String((err && err.message) || err).slice(0, 300);
-      const wrapped = new Error(`prompt failed: ${message}`);
+      const d = describeError(err);
+      const wrapped = new Error(`prompt failed: ${d.message || "no message"}`);
       wrapped.code = "ERR_RUN_PROMPT";
+      // The stage code says where the run failed; the provider's code and status
+      // say why. Dropping them here is what left the settlement notice guessing.
+      const origin = d.originCode || (/^ERR_RUN_/.test(d.code) ? "" : d.code);
+      if (origin) wrapped.originCode = origin;
+      if (d.httpStatus !== null) wrapped.httpStatus = d.httpStatus;
       throw wrapped;
     }
 
@@ -2071,7 +2140,7 @@ function registerSkill(ctx) {
 export { name, inject, Config };
 
 /** Pure helpers exported for Node-side unit tests (no runtime consumer). */
-export const __internals = { parseCron, cronMatches, minuteKey, nextCronOccurrence, zonedParts, isValidTz, key, RUN_STATUSES, RUN_HISTORY_LIMIT, LIVE_RUN_STATUSES, listRuns, trimRuns, agentDeleteImpact, nextFireAt, scheduleState, scheduleOverview, SCHEDULE_GROUPS, OBSERVATION_MAX_BYTES, observationRefusal, composeObservationTaskText, makeLedger, makeHealth, appendPlaybook, readPlaybook, buildTaskPrompt, buildReflectionPrompt, TOOL_SURFACE, renderToolSurface, resolveDataDir, isTransientError, retryDelay, makeRunner, makeIdleWatcher, makeScheduler, sayMode, sayRequest, isSteerUnavailable, deliverSay };
+export const __internals = { parseCron, cronMatches, minuteKey, nextCronOccurrence, zonedParts, isValidTz, key, RUN_STATUSES, RUN_HISTORY_LIMIT, LIVE_RUN_STATUSES, listRuns, trimRuns, agentDeleteImpact, nextFireAt, scheduleState, scheduleOverview, SCHEDULE_GROUPS, OBSERVATION_MAX_BYTES, observationRefusal, composeObservationTaskText, makeLedger, makeHealth, appendPlaybook, readPlaybook, buildTaskPrompt, buildReflectionPrompt, TOOL_SURFACE, renderToolSurface, resolveDataDir, isTransientError, retryDelay, describeError, failurePatch, makeRunner, makeIdleWatcher, makeScheduler, sayMode, sayRequest, isSteerUnavailable, deliverSay };
 
 export function apply(ctx, config) {
   const resolved = config || {};

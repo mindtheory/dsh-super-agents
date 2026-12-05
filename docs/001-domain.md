@@ -44,7 +44,7 @@ Run 的 `status` 是事实，不是意图。判定表从上往下读，第一行
 | `failed` | 执行抛错（含会话服务不可用、prompt 被拒） | 失败 | 是 |
 | `timeout` | 超过 `runTimeoutMs` 未结束，已取消 | 超时 | 是 |
 | `interrupted` | 宿主重启时该 Run 还在飞（`ERR_RUN_HOST_RESTART`），或运行中会话从宿主会话列表消失（`ERR_RUN_SESSION_LOST`）：两种都表示结果无法核验 | 已中断 | 是 |
-| `cancelled` | 人主动取消（面板/`run-cancel`）：排队中立即生效，运行中先通知会话再由 runner 落终态 | 已取消 | 否 |
+| `cancelled` | 人主动取消（面板/`run-cancel`，`ERR_RUN_CANCELLED`）：排队中立即生效，运行中先通知会话再由 runner 落终态 | 已取消 | 否 |
 | `done_no_artifact` | 会话正常结束但没写产物文件 | 无产物 | 是（多半是产物路径/权限问题） |
 | `done` | 会话结束且产物存在 | 完成 | 否 |
 | `running` | 会话在跑 | 执行中 | 否 |
@@ -58,6 +58,12 @@ Run 的 `status` 是事实，不是意图。判定表从上往下读，第一行
 说明没有第二次机会观察到它结束，落 `interrupted` + `ERR_RUN_SESSION_LOST`，不按产物文件猜 `done`
 （那可能只是部分写入）；`list` 读失败（抛错）是"没读到"而不是"不存在"，继续等。
 `cancelled` 是终态：启动清扫只重放 `queued`，取消过的 Run 不会被重跑。
+**结算原因要能直接读**：`errorCode` 是阶段码（`ERR_RUN_*`），阶段之外还留着失败方自己的信息——
+provider/宿主的错误码落 `errorCause`，HTTP 状态落 `httpStatus`（只认 4xx/5xx，避免把 errno 当状态码）。
+理由与宿主对子智能体结算的修法同构（dsh 0.2.3-alpha.4，3dfc4d53e5）：读结算行的人或下一轮巡检
+不必解析文案就能知道"哪一步、为什么、被谁停的"；取消也因此有了自己的码，和失败分开。
+抛出的值不一定是 Error——非字符串原因曾被打成 `[object Object]`，现在按已知字段取文本，
+取不到就明确写"没有错误消息"，而不是给一句看似有信息的话。
 **写失败不许改写事实**：Run 行的写入失败（磁盘满、dataDir 只读）只记日志并回传调用方，
 不从 `patchRun` 抛出去——否则"已经决定落盘"的终态会随异常一起丢失，而且失败处理里再写一次会把
 异常变成未捕获拒绝。因此 `sa_run_cancel` 对写不下去的排队取消回 `ok:false` 并把它留在队列里，

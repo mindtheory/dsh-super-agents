@@ -1933,3 +1933,65 @@ status、非 Error 原因不再 `[object Object]`、阶段码/原因码分离、
   这两项本轮无法在 alpha.3 上验证。
 - **仍待 LIVE 确认**：client half 面板渲染（当前无已连接 Harness 页面）。
 - 提交：功能 `41a16b4` + 本轮基线 chore（`state.json` / `log.md`），随后 `git push`。
+
+---
+
+## 2026-12-06 · alpha.4 发布后首日上游冻结；LobeHub 26 提交无同构对象（无代码改动）
+
+as_of `2026-12-06T13:02:00-05:00`（America/New_York）。冻结口径同时读 releases / npm registry /
+master 增量（双 since 窗口 + graph compare）/ 本机包指纹 / 原型 repo，六路一致才记「无更新」。
+
+### 一、上游六路读数：全部与基线一致
+
+- **releases**：首项仍 `dsh-v0.2.3-alpha.4`（2026-12-05T14:16:33Z），次项 alpha.3（11-28T12:36:49Z）。
+- **npm**：dist-tags `latest=next=0.2.2-rc.5`、`alpha=0.2.3-alpha.4`；registry time 逐项与
+  `time.modified=2026-12-05T14:21:08.990Z` 全部未变 ⇒ 不是新发布，也不是 promote。
+- **master 增量**：`since=2026-12-05T18:03:50Z`（上轮 checkedAt 的 UTC 形式）返回 **0 行**；
+  `since=2026-12-05T12:00:00Z` 交叉复核得 2 行（`da0d984` 12:54 merge / `c9d3878` 12:05 fix），
+  两条都早于基线 ⇒ 0 行为真、非假阴性。`until=2026-12-05T18:03:50Z` 首项 `da0d984`，
+  `compare/da0d984253...master` = `identical / ahead_by=0` ⇒ 图形口径同为 0。
+- **本机宿主**：`dsh --version` 与 install `package.json` 仍 `0.2.3-alpha.3`，Node v24.23.0；
+  包目录 366 条目（`dsh-*` 356），`(名, 目录 mtime)` sha256 仍 `546d90c7…`，
+  `find … -newermt 2026-12-06` 命中 **0**，全树最新 mtime 仍 2026-12-03T12:32:42.260Z ⇒ 本机包未动。
+- **原型 repo**：首项仍 `8c32a9dc5d72`（2026-10-31），无新提交。
+- 结论：alpha.4 发布后首日上游完全冻结；**升级仍待人工**（红线不改宿主），
+  upgradeWatchlist 的 alpha.4 两项（`Session.create` 弃用、`ctx.emit` AggregateError）继续待升级时核验。
+
+### 二、LobeHub 26 个提交（双口径对平 26=26）
+
+`commits?sha=canary&since=2026-12-05T17:58:32Z&per_page=100` 返回 27 行，首行为基线自身 ⇒ 27−1=**26**；
+`compare/87d7a63e62...canary` 复核 `status=ahead / ahead_by=26 / behind_by=0 / total_commits=26`，
+两口径相等（显式 `sha=canary`；最新 `db92e740c3` 2026-12-06T17:16:49Z）。分簇相加对平 26：
+① UI/呈现/i18n/canvas/docs 9、② CLI/Channel/分享/异构 6、③ 设备/桌面/项目 6、
+④ agent-inbox/会话消息 2、⑤ agent-runtime/凭据/MCP 3，合计 9+6+6+2+3=26。
+
+**逐条否决两项唯一同域候选**：
+
+- `2c42d0703a`（agent-inbox：可插拔来源、typing、decline）——本插件没有入站收件箱，
+  `sa_say` 是显式投递、`sa_run_cancel` 已有取消语义，照搬会造出一套没有入站来源的空 inbox。
+- `2ee2bd8f6b`（建 topic 前先落消息，避免 `onTopicCreated` 看到空 topic）——本插件结算不依赖 topic 回调，
+  只看 host `api-session/status` + 轮询兜底（`makeIdleWatcher`），没有可修的同类竞态。
+
+`12b775b` / `a892b36` 属凭据/连接器安全，按红线只登记不实现；`041d90a` 是服务端整 topic 读优化，
+本插件每次结算只 `list` 一次，无可移植性能面。
+
+### 三、Web 检索
+
+无官方 super agent 新公告；相关结果只有 alpha.4 的第三方解读（juejin《执行开始迁移云端》）与
+第三方同名/同类插件（`@xiangyixie/dsh-superagent`、`@mindtheory/dsh-super-agents`、
+`TianzeLuo/dsh-super-agent`、`aowind/dsh-super-agent`、`pingkai-loop/loop-dsh`）——他者实现，不移植。
+
+### 四、测试与行动
+
+- 本轮无代码改动；为防基线腐化在 `/tmp` 副本复跑：`node --test test/unit.test.js` = **66/66 pass**，
+  `node test/smoke.test.mjs` = **`SMOKE OK: 9 tools, 8 routes, scheduler fired & failed gracefully`**。
+- 仓库目录内未建 `node_modules`（已有符号链接来自其他会话，`.gitignore` 已忽略，本轮未动）。
+- 行动：只更新基线（`state.json` / 本文件），一个 chore 提交后 `git push`。
+
+### 五、下轮直接跳过 / 待人工
+
+- **下轮直接跳过**：LobeHub 的 UI/i18n/canvas/docs、CLI/Channel/分享/计费、设备/桌面/项目、
+  agent-inbox、agent-runtime 服务端、MCP/凭据安全——本插件无对应对象；release/chore/merge 不裁决。
+- **待人工**：宿主是否升级到 `0.2.3-alpha.4`（npm alpha 已就绪，本机仍 alpha.3）；
+  升级后先核验 `sessionController.create` 与 `api-session/status` 事件。
+- **仍待 LIVE 确认**：client half 面板渲染（当前无已连接 Harness 页面）。

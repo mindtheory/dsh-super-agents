@@ -1995,3 +1995,86 @@ master 增量（双 since 窗口 + graph compare）/ 本机包指纹 / 原型 re
 - **待人工**：宿主是否升级到 `0.2.3-alpha.4`（npm alpha 已就绪，本机仍 alpha.3）；
   升级后先核验 `sessionController.create` 与 `api-session/status` 事件。
 - **仍待 LIVE 确认**：client half 面板渲染（当前无已连接 Harness 页面）。
+
+---
+
+## 2026-12-07 · alpha.4 发布后第 2 日上游仍冻结；LobeHub 43 提交无同构对象（无代码改动）
+
+**结论**：无更新。上游六路读数与基线逐项一致，LobeHub 43 个新提交无可移植项，本轮只更新基线，无代码改动。
+读基线时实际 HEAD 为 `6ac4215`（12-06 的基线 chore），state 里记的是 `1dcf585`，本轮一并追平。
+
+### 一、上游 DSH 六路读数（全部与基线一致）
+
+| # | 读数 | 本轮值 | 与基线 |
+| --- | --- | --- | --- |
+| ① | GitHub releases 首项 | `dsh-v0.2.3-alpha.4` · 2026-12-05T14:16:33Z（次项 alpha.3 11-28T12:36:49Z） | 同 |
+| ② | npm dist-tags | `latest` = `next` = `0.2.2-rc.5`，`alpha` = `0.2.3-alpha.4` | 同 |
+| ③ | registry `time` / `time.modified` | alpha.4 = 2026-12-05T14:21:08.798Z，`modified` = 2026-12-05T14:21:08.990Z，逐项未变 | 同 |
+| ④ | master 增量 | `since=2026-12-06T18:02:00Z` → **0 行**；`since=2026-12-06T12:00:00Z` 交叉复核 → **0 行** | 同 |
+| ⑤ | graph compare | `compare/da0d984253...master` → `identical / ahead_by=0`（master 头仍 `da0d9842537f`，2026-12-05T12:54:56Z） | 同 |
+| ⑥ | 本机宿主 | `dsh --version` 与 install package.json 均 `0.2.3-alpha.3`；Node v24.23.0；366 条目 / dsh-* 356；指纹 `546d90c7…` 未变；`find … -newermt 2026-12-06` 命中 **0** | 同 |
+
+②③ 逐项相同 ⇒ 既非新发布、也非 dist-tag promote（比对比版本号更强）。
+④ 与 ⑤ 两口径同为 0 ⇒ 不是「日期窗漏采」，是真无提交。
+⑥ 三者（bin 版本、package.json 版本、文件 mtime）一致 ⇒ 宿主未升级；alpha.4 仍未装到本机，
+升级属人工决策（红线不改 DSH 安装目录）。原型 repo 仍 `8c32a9dc5d72`（2026-10-31）。
+
+**结论**：alpha.4 发布后连续第 2 个自然日完全冻结。
+
+### 二、LobeHub 43 个提交（双口径对平 43=43）
+
+`commits?sha=canary&since=2026-12-06T18:02:00Z&per_page=100` 返回 **43** 行（首行 `d357e77ac1`
+author date 12-06T18:22:13Z 晚于基线，窗内不含基线提交自身 ⇒ 不减 1）；
+`compare/db92e740c3...canary` 复核 `status=ahead / ahead_by=43 / behind_by=0 / total_commits=43`，两口径相等。
+canary 头 `7f207bace16b`（2026-12-07T17:47:12Z）。分簇相加对平 43：
+① 连接器/Feishu/lark-cli 7、② inbox/webhook/channel/prompts 5、③ 设备/异构执行 7、
+④ agent-runtime/context/model-runtime 8、⑤ artboard 2、⑥ 设置/市场/skill/onboarding/i18n/样式 6、
+⑦ 基础设施/安全/可观测/清理 6、⑧ generation/api-key-scope 2，合计 7+5+7+8+2+6+6+2=**43**。
+
+**同域候选逐条否决**：
+
+- `3f666df1ee`（agent-inbox：hosted agent 被排队时唤醒）——本插件没有入站收件箱；派活是显式
+  `sa_run`、自主领活是调度器内部 tick，不存在「外部队列触发唤醒」这个对象，照搬会造出没有来源的空 inbox。
+- `f7c0a2bd8e`（inbox pair `--intro`：agent 给 owner 的第一条消息）——本插件无 owner/收件箱消息通道，
+  `sa_say` 是投递到该 run 自己的会话，不是「给主人的第一句话」。
+- `52e1c79881`（元数据 onboarding topic 不进 inbox）——无 topic、无 inbox。
+- `4b11e2b04e`（owner 被清除时释放隐藏文件存储）——对应面**已覆盖**：`sa_agent delete` 先调
+  `agentDeleteImpact` 统计并把该 agent 的 schedules 清掉；run 历史作为审计记录**刻意保留**
+  （删了 `sa_runs` 就查不到这个 agent 做过什么）。刻意保留 ≠ 泄漏，不移植。
+- 5 项 runtime 上下文类（`5b591eaa0f` 防重复压缩循环、`1f3dca51b6` 跨步保持 history 窗口头、
+  `369c514a28` `<files_info>` 跨步字节稳定、`d7f08eae1a` 激活工具时保留 prompt cache、
+  `de7c9a0afe` circuit open 时回放快照可读）——全是宿主 runtime 的上下文窗口/缓存问题，
+  本插件不管理上下文窗口，没有对应物。
+- `a3ca61e131`（隔离未锚定的自迭代 run 与用户 topic）——本插件每次 `sa_run` 已是独立会话，天然隔离。
+- `e57d544753`（personal scope 跳过 delete impact 查询）——我们的 impact 是内存数组计数，没有 DB 查询开销。
+- `01fecb5520`（prompts：如何就某次 exchange 再问另一个 Agent）——Channel 提示词文档，
+  本插件提示词无 channel/exchange 概念。
+
+其余为连接器（Feishu/lark-cli）、artboard、设备/异构、市场/设置/i18n、OIDC/Edge Config/Market
+内网路由/可观测/模型库/清理等宿主域，无对应对象。基础设施与安全面（`6fe5f5b1ee` edge-config、
+`60c615b4de` market internal url、`b267e0f4bb` oidc、`c401a3e627` observability、`7f207bace1` MCP 默认项）
+按红线只登记、不实现。
+
+### 三、Web 检索
+
+仍无官方 super agent 新公告：结果只有 10-31~11-02 的旧文（CNR《DeepSeek 发布全新 Agent 架构
+“Super-agent”》、技术方舟/腾讯云解读、qiniu 部署解读）、alpha.4 的第三方 release 镜像、
+dsharness.org 更新日志（仍停在 alpha.2，滞后），以及第三方同名/同类插件
+（`TianzeLuo/dsh-super-agent`、`@xiangyixie/dsh-superagent`、`@mindtheory/dsh-super-agents`、
+`aowind/dsh-super-agent`、`pingkai-loop/loop-dsh`）——他者实现，不移植、也不作为需求来源。
+
+### 四、测试与行动
+
+- 本轮无代码改动；为防基线腐化在 `/tmp` 副本复跑：`node --test test/unit.test.js` = **66/66 pass**，
+  `node test/smoke.test.mjs` = **`SMOKE OK: 9 tools, 8 routes, scheduler fired & failed gracefully`**。
+- 仓库目录内未建 `node_modules`（已有符号链接来自其他会话，`.gitignore` 已忽略，本轮未动）。
+- 行动：只更新基线（`state.json` / 本文件），一个 chore 提交后 `git push`。
+
+### 五、下轮直接跳过 / 待人工
+
+- **下轮直接跳过**：LobeHub 的连接器/Feishu、artboard、设备/异构、市场/设置/i18n/样式、
+  OIDC/edge-config/observability/trash、onboarding、channel prompts、agent-inbox、
+  agent-runtime 上下文窗口类；release/chore/merge 不裁决。
+- **待人工**：宿主是否升级到 `0.2.3-alpha.4`（npm alpha 已就绪，本机仍 alpha.3，连续第 2 日无新版本）；
+  升级后先核验 `sessionController.create` 与 `api-session/status` 事件。
+- **仍待 LIVE 确认**：client half 面板渲染（当前无已连接 Harness 页面）。

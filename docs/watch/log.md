@@ -2078,3 +2078,74 @@ dsharness.org 更新日志（仍停在 alpha.2，滞后），以及第三方同�
 - **待人工**：宿主是否升级到 `0.2.3-alpha.4`（npm alpha 已就绪，本机仍 alpha.3，连续第 2 日无新版本）；
   升级后先核验 `sessionController.create` 与 `api-session/status` 事件。
 - **仍待 LIVE 确认**：client half 面板渲染（当前无已连接 Harness 页面）。
+
+---
+
+## 2026-12-08 · alpha.4 后第 3 日：上游冻结，LobeHub 49 个提交无可移植项
+
+**结论**：无更新（无代码改动）。上游六路读数与基线一致，LobeHub 49 个新提交逐条裁决后无可移植项。
+
+### 一、上游 DSH 读数（六路）
+
+| 读数 | 本轮值 | 与基线 |
+| --- | --- | --- |
+| releases 首项 | `dsh-v0.2.3-alpha.4` · published 2026-12-05T14:16:33Z | 未变 |
+| npm dist-tags | latest=next=`0.2.2-rc.5`、alpha=`0.2.3-alpha.4` | 未变 |
+| registry time / modified | alpha.4=2026-12-05T14:21:08.798Z、modified=2026-12-05T14:21:08.990Z | 未变（非 promote） |
+| master 增量 | `since=2026-12-07T18:12:00Z` 0 行；`since=2026-12-06T12:00:00Z` 亦 0 行 | 0 |
+| graph compare | `da0d984253...master` = identical / ahead_by=0 | 0 |
+| 本机安装 | `dsh --version` 与 package.json 均 `0.2.3-alpha.3`；366 条目 / dsh-* 356；指纹 `546d90c7…`；`newermt 2026-12-07` 命中 0 | 未升级 |
+| 原型 repo | `8c32a9dc5d72`（2026-10-31） | 未变 |
+
+**一处必须点明的假信号**：alpha.4 同一个 release 的 `updated_at` 变成 `2026-12-08T07:57:13Z`，
+但 tag / published_at 未变、npm 未变、master 无对应提交 ⇒ 只是发布说明被编辑，
+**不能**把 `updated_at` 当新发布信号。正文扫 `Super`/`super agent` 命中 0，无新增可移植项。
+
+### 二、LobeHub 增量（双口径 49=49）
+
+`commits?since=2026-12-07T17:47:12Z` 返回 50 行（含基线提交自身，50−1=49）；
+`compare/7f207bace16b...canary` ahead_by=49，对平。canary 头 `ba7186cf07`（12-08T17:22:44Z）。
+
+分簇（相加 49）：agent-inbox/platform 2、agent-skills/agent-signal 7、cli 2、
+channel/prompts/types 5、agent-runtime/context-replay/tools 7、artboard 3、
+设备/模型/agent-management 4、会话/UI/样式/i18n 11、基础设施/安全/依赖/CI 7、connector-data 1。
+
+裁决（四档）：
+
+- **可移植实现**：无。
+- **已存在等价能力**：`ba7186cf07`（hosted agent 注册 webhook 被唤醒）→ 已有
+  `sa_schedule action=submit` 外部观测投递 + scheduler tick，不入站 webhook；
+  skills 归属簇 `646ae20385`/`e5ece5f282`/`e86594b256`/`d9027c75ee`/`6f5c43f34c`/
+  `38ac59e98b`/`de75bb6924` → per-agent playbook（去重追加 / 注入 / `sa_agent show` 读全文 /
+  `list` 给 `playbookLines`），归属已按 agent 物理隔离；`ec98b489a1`（`--jsonl`）→
+  `sa_run`/`sa_runs`/`sa_run_result` 本就是结构化 JSON；`635b78b200`/`6fa2e02871`
+  提示词单一来源 → 已在 `49b5ac3`（`TOOL_SURFACE` + `renderToolSurface`）落地。
+- **无对应对象**：`151fe21cd4`（platform slots / 异步业务技能）、`459c508e54`（Channel 并发请求感知——
+  本插件每次 `sa_run` 独立会话，并发归属由 `sa_runs` 读时呈现，注入兄弟 run 反而干扰任务边界）、
+  `05575753ef`（MCP 参数截断不执行，属宿主工具解析层）、context 三连
+  `34e1ef6d02`/`391c40d4e9`/`9fd394e83e`、`607b9bf826`、`f525efd03a`、`d773f79dff`、
+  `81852fe158`、artboard/设备/模型/agent-management/i18n/样式/会话 UI 各簇。
+- **红线只登记不实现**：`541192c90a`（服务端公开 URL 不再取请求 origin）、
+  `820f7cb199`（CLI `--permission-mode`）、`aa95b504d9`（CI Migration Freeze——本仓库无 SQL 迁移，
+  无对象；日后加迁移应照此冻结已应用迁移）。
+
+### 三、Web 检索
+
+无官方 super agent 新公告：仍是 10-31~11-02 旧文、alpha.4 第三方镜像、dsharness.org（停在 alpha.2）、
+第三方同名插件（`TianzeLuo/dsh-super-agent` 0.18.2 等）——他者实现，不移植、不作需求来源。
+
+### 四、测试与行动
+
+- 本轮无代码改动；为防基线腐化在 `/tmp` 副本复跑：`node --test test/unit.test.js` = **66/66 pass**，
+  `node test/smoke.test.mjs` = **`SMOKE OK: 9 tools, 8 routes, scheduler fired & failed gracefully`**。
+- 仓库目录内未新建 `node_modules`（已有符号链接来自其他会话，`.gitignore` 已忽略，本轮未动）。
+- 行动：只更新基线（`state.json` / 本文件），一个 chore 提交后 `git push`。
+
+### 五、下轮直接跳过 / 待人工
+
+- **下轮直接跳过**：LobeHub 的 agent-inbox/webhook、agent-skills 注册表、artboard、设备/模型、
+  Channel prompts、agent-runtime 上下文窗口、会话 UI/i18n/样式、基础设施/trash/edge-config、
+  connector-data；release/chore/merge 不裁决。
+- **待人工**：宿主是否升级到 `0.2.3-alpha.4`（npm alpha 已就绪，本机仍 alpha.3，连续第 3 日无新版本）；
+  升级后先核验 `sessionController.create` 与 `api-session/status` 事件。
+- **仍待 LIVE 确认**：client half 面板渲染（当前无已连接 Harness 页面）。

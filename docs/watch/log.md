@@ -2149,3 +2149,72 @@ channel/prompts/types 5、agent-runtime/context-replay/tools 7、artboard 3、
 - **待人工**：宿主是否升级到 `0.2.3-alpha.4`（npm alpha 已就绪，本机仍 alpha.3，连续第 3 日无新版本）；
   升级后先核验 `sessionController.create` 与 `api-session/status` 事件。
 - **仍待 LIVE 确认**：client half 面板渲染（当前无已连接 Harness 页面）。
+
+---
+
+## 2026-12-09 · alpha.4 后第 4 日：上游仍冻结，LobeHub 44 个提交无可移植项（无代码改动）
+
+**结论**：无更新（无代码改动）。上游读数与基线逐项一致，LobeHub 44 个新提交逐条裁决后无可移植项。
+
+### 一、上游 DSH 读数
+
+| 读数 | 本轮值 | 与基线 |
+| --- | --- | --- |
+| releases 首项 | `dsh-v0.2.3-alpha.4` · published 2026-12-05T14:16:33Z · updated 仍 2026-12-08T07:57:13Z | 未变 |
+| release 正文 | len=13371，扫 `Super`/`super agent` 命中 0 | 无新增项 |
+| npm dist-tags | latest=next=`0.2.2-rc.5`、alpha=`0.2.3-alpha.4`（versions 末项仍 alpha.4，无 alpha.5） | 未变 |
+| registry time / modified | alpha.4=2026-12-05T14:21:08.798Z、modified=2026-12-05T14:21:08.990Z | 未变（非 promote） |
+| master 增量 | `since=2026-12-08T18:01:34Z` 0 行；`since=2026-12-07T12:00:00Z` 亦 0 行 | 0 |
+| graph compare | `da0d984253...master` = identical / ahead_by=0 / total=0；repo `pushed_at` 仍 2026-12-05T14:05:59Z | 0 |
+| 本机安装 | `dsh --version` 与 package.json 均 `0.2.3-alpha.3`；366 条目 / dsh-* 356；指纹 `546d90c7…`；`newermt 2026-12-07` 命中 0，全树最新 mtime 2026-12-03 | 未升级 |
+| 原型 repo | `8c32a9dc5d72`（2026-10-31） | 未变 |
+
+### 二、LobeHub 增量（双口径 44=44）
+
+`commits?since=2026-12-08T17:47:12Z` 返回 44 行，首行 12-09T18:00:28Z、末行 12-08T18:18:25Z，
+均晚于基线提交 `ba7186cf07`（12-08T17:22:44Z）⇒ 无需减 1；`compare/ba7186cf07...canary`
+ahead_by=44 / behind_by=0，对平。交叉窗口 `since=2026-12-07T18:00:00Z` 得 93 行 = 上轮 49 + 本轮 44，
+边界正确。canary 头 `b16ec1e8a6`（12-09T18:00:28Z）。
+
+分簇（相加 44）：上下文压缩/context-engine 5、认证/OIDC/注册引导 11、设备/自动运行路由 4、
+模型/图像 3、会话 UI/文案/i18n/home 10、技能/agent 管理/测试 5、数据库/channel 2、
+基础设施/CI/追踪 2、工作目录 1、文件隐私 1。
+
+裁决（四档）：
+
+- **可移植实现**：无。
+- **已存在等价能力（4）**：`637451a6e1`（技能标题/版本时间线/资源面板）→ per-agent playbook
+  （`appendPlaybook` / `buildTaskPrompt` / `sa_agent show` / `list` 的 `playbookLines`）；
+  `032b8df694`（agent Move to…/Copy to… 收进权限页）→ `sa_agent update` 单卡编辑，
+  本插件无多工作区移动对象；`de67a3f26e`/`eabb43b203`（技能编写测试修复）→ 本仓库自有
+  `node --test` + smoke，无复用点。
+- **无对应对象（34）**：上下文压缩 5（每次 run 独立会话、无长历史压缩引擎）、
+  认证/注册引导非安全面 7、设备 4（无 device/云端设备概念）、模型/图像 3、
+  UI/i18n/home 10、技能 UI/agent-share 2、DB/channel 2（本仓库无 DB）、trace 1、
+  工作目录选择器 1（`cwd` 是字段，无 GUI 选择器）。
+- **红线只登记不实现（6）**：`0ec802235f`（CI 改 npm Trusted Publishing 去 NPM_TOKEN，本仓库不发布 npm 包）、
+  `bda4867b0c`/`cb80f31e67`/`0b74dc4502`/`c006dd3b47`（OIDC 同意恢复、账号确认、access-code slot、
+  client 移出开源注册表）、`f88fa5092c`（文档内容从解析日志脱敏，本插件不解析文档，隐私口径登记）。
+
+### 三、Web 检索
+
+无官方 super agent 新公告：仍是 10-31~11-02 旧文（ChinaDaily / CNR / 环球网 / qiniu 部署解读）、
+alpha.4 第三方详解、newreleases.io 镜像、dsh-ai.com 日报（停在 alpha.2）；第三方同名插件
+（TianzeLuo/dsh-super-agent、@xiangyixie/dsh-superagent 等）属他者实现，不移植、不作需求来源
+（xiangyixie 的 `plannerMaxModelCalls` 预算属其自有 planner，本插件无 planner 阶段，不采纳）。
+
+### 四、测试与行动
+
+- 本轮无代码改动；在 `/tmp/watcher-1209` 副本复跑基线：`node --test test/unit.test.js` = **66/66 pass**，
+  `node test/smoke.test.mjs` = **`SMOKE OK: 9 tools, 8 routes, scheduler fired & failed gracefully`**。
+- 仓库目录内未新建 `node_modules`（既有符号链接来自其他会话，`.gitignore` 已忽略，本轮未动）。
+- 行动：只更新基线（`state.json` / 本文件），一个 chore 提交后 `git push`。
+
+### 五、下轮直接跳过 / 待人工
+
+- **下轮直接跳过**：上下文压缩/context-engine、认证/OIDC/注册引导、设备路由、模型/图像、
+  会话 UI/i18n/home、技能 UI、DB/channel、CI Trusted Publishing、trace、工作目录选择器、文件日志脱敏；
+  release/chore/merge 不裁决。
+- **待人工**：宿主是否升级到 `0.2.3-alpha.4`（npm alpha 已就绪，本机仍 alpha.3，连续第 4 日无新版本）；
+  升级后先核验 `sessionController.create` 与 `api-session/status` 事件。
+- **仍待 LIVE 确认**：client half 面板渲染（当前无已连接 Harness 页面）。
